@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { applyOps } from "../shared/ops";
+import { createElement } from "../shared/schema";
+
+describe("applyOps", () => {
+  it("upserts idempotently and sorts deterministically by zIndex", () => {
+    const a = createElement({ id: "a", type: "rectangle", x: 10, y: 10, zIndex: 5, label: "A" });
+    const b = createElement({ id: "b", type: "ellipse", x: 200, y: 10, zIndex: 1, label: "B" });
+
+    const s1 = applyOps({ title: "Board", background: "dots", elements: [] }, [
+      { op: "upsert", elements: [a, b] },
+      { op: "upsert", elements: [{ ...a, label: "A2" }] },
+    ]);
+
+    expect(s1.elements).toHaveLength(2);
+    expect(s1.elements[0]!.id).toBe("b");
+    expect(s1.elements[1]!.id).toBe("a");
+    expect(s1.elements[1]!.label).toBe("A2");
+  });
+
+  it("patches properties without mutating id or type", () => {
+    const r = createElement({ id: "r1", type: "rectangle", x: 0, y: 0, width: 100, height: 60 });
+    const s1 = applyOps({ title: "Board", background: "dots", elements: [r] }, [
+      { op: "patch", id: "r1", changes: { id: "hacked", type: "ellipse", x: 50, label: "Updated" } },
+    ]);
+    expect(s1.elements[0]!.id).toBe("r1");
+    expect(s1.elements[0]!.type).toBe("rectangle");
+    expect(s1.elements[0]!.x).toBe(50);
+    expect(s1.elements[0]!.label).toBe("Updated");
+  });
+
+  it("unbinds arrows cleanly when a connected shape is deleted", () => {
+    const n1 = createElement({ id: "n1", type: "rectangle", x: 0, y: 0, width: 100, height: 60 });
+    const n2 = createElement({ id: "n2", type: "rectangle", x: 300, y: 0, width: 100, height: 60 });
+    const arr = createElement({
+      id: "arr1",
+      type: "arrow",
+      x: 50,
+      y: 30,
+      points: [
+        [0, 0],
+        [300, 0],
+      ],
+      startId: "n1",
+      endId: "n2",
+    });
+
+    const next = applyOps({ title: "Board", background: "dots", elements: [n1, n2, arr] }, [
+      { op: "delete", ids: ["n2"] },
+    ]);
+
+    expect(next.elements.map((e) => e.id)).toEqual(["n1", "arr1"]);
+    const updatedArr = next.elements.find((e) => e.id === "arr1");
+    expect(updatedArr?.type).toBe("arrow");
+    if (updatedArr?.type === "arrow") {
+      expect(updatedArr.startId).toBe("n1");
+      expect(updatedArr.endId).toBeUndefined();
+      // Endpoint should remain near n2's left border (~295) rather than snapping to 0
+      const endWorldX = updatedArr.x + updatedArr.points[1]![0];
+      expect(endWorldX).toBeGreaterThan(280);
+      expect(endWorldX).toBeLessThan(310);
+    }
+  });
+
+  it("supports replace_all and set_meta", () => {
+    const r = createElement({ id: "r1", type: "rectangle", x: 0, y: 0 });
+    const next = applyOps({ title: "Old", background: "dots", elements: [r] }, [
+      { op: "set_meta", title: "New Title", background: "grid" },
+      { op: "replace_all", elements: [] },
+    ]);
+    expect(next.title).toBe("New Title");
+    expect(next.background).toBe("grid");
+    expect(next.elements).toHaveLength(0);
+  });
+});
