@@ -16,16 +16,16 @@ interface SocketAttachment {
   clientId: string;
 }
 
-interface MetaRow {
+type MetaRow = {
   key: string;
   value: string;
-}
+};
 
-interface ElementRow {
+type ElementRow = {
   id: string;
   z_index: number;
   data: string;
-}
+};
 
 export class BoardDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -45,9 +45,7 @@ export class BoardDO extends DurableObject<Env> {
   }
 
   private readMetaMap(): Map<string, string> {
-    const rows = this.ctx.storage.sql
-      .exec("SELECT key, value FROM meta")
-      .toArray() as unknown as MetaRow[];
+    const rows = this.ctx.storage.sql.exec<MetaRow>("SELECT key, value FROM meta").toArray();
     const map = new Map<string, string>();
     for (const row of rows) {
       map.set(row.key, row.value);
@@ -71,8 +69,8 @@ export class BoardDO extends DurableObject<Env> {
 
   private readElements(): CanvasElement[] {
     const rows = this.ctx.storage.sql
-      .exec("SELECT id, z_index, data FROM elements ORDER BY z_index ASC, id ASC")
-      .toArray() as unknown as ElementRow[];
+      .exec<ElementRow>("SELECT id, z_index, data FROM elements ORDER BY z_index ASC, id ASC")
+      .toArray();
     const elements: CanvasElement[] = [];
     for (const row of rows) {
       try {
@@ -94,8 +92,8 @@ export class BoardDO extends DurableObject<Env> {
 
     this.ctx.storage.transactionSync(() => {
       const rows = this.ctx.storage.sql
-        .exec("SELECT id, data FROM elements")
-        .toArray() as unknown as Array<{ id: string; data: string }>;
+        .exec<{ id: string; data: string }>("SELECT id, data FROM elements")
+        .toArray();
 
       for (const row of rows) {
         try {
@@ -134,9 +132,9 @@ export class BoardDO extends DurableObject<Env> {
       title: meta.get("title") ?? "Untitled Board",
       background,
       shareToken: meta.get("shareToken") ?? null,
-      version: Number(meta.get("version") ?? "0") || 0,
-      createdAt: Number(meta.get("createdAt") ?? String(now)) || now,
-      updatedAt: Number(meta.get("updatedAt") ?? String(now)) || now,
+      version: Number(meta.get("version")) || 0,
+      createdAt: Number(meta.get("createdAt")) || now,
+      updatedAt: Number(meta.get("updatedAt")) || now,
       elements: this.readElements(),
     };
   }
@@ -307,9 +305,7 @@ export class BoardDO extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.close(1000, "Board deleted");
-      } catch {
-        // Ignore
-      }
+      } catch {}
     }
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec("DELETE FROM elements");
@@ -334,8 +330,7 @@ export class BoardDO extends DurableObject<Env> {
       return new Response("Board not found", { status: 404 });
     }
 
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
+    const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ role, clientId } satisfies SocketAttachment);
 

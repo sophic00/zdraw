@@ -4,8 +4,6 @@ import type { Point } from "../../shared/schema";
 import { roundedPolygonSvgPath, roundedRectSvgPath } from "../../shared/sketch";
 import { PELE_THEME_VARS, type ThemeMode } from "../../shared/theme";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
 function parseStyleProps(styleAttr: string | null): Record<string, string> {
   const out: Record<string, string> = {};
   if (!styleAttr) return out;
@@ -201,7 +199,6 @@ export function sketchifyMermaidSvg(svgMarkup: string, seed = 1): string {
 
     if (!roughGroup) continue;
 
-    // Ensure generated rough group preserves key attributes from original shape
     const imported = doc.importNode(roughGroup, true) as SVGGElement;
     applyRoundCaps(imported);
     const transform = node.getAttribute("transform");
@@ -210,16 +207,7 @@ export function sketchifyMermaidSvg(svgMarkup: string, seed = 1): string {
     const opacity = node.getAttribute("opacity");
     if (opacity) imported.setAttribute("opacity", opacity);
 
-    if (imported.namespaceURI !== SVG_NS) {
-      // Fallback wrapper if RoughJS created non-SVG group
-      const g = doc.createElementNS(SVG_NS, "g");
-      if (transform) g.setAttribute("transform", transform);
-      if (cls) g.setAttribute("class", cls);
-      while (imported.firstChild) g.appendChild(imported.firstChild);
-      node.replaceWith(g);
-    } else {
-      node.replaceWith(imported);
-    }
+    node.replaceWith(imported);
   }
 
   return new XMLSerializer().serializeToString(svgEl);

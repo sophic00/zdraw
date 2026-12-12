@@ -223,11 +223,7 @@ export function estimateTextDimensions(
 }
 
 export function newElementId(prefix = "el"): string {
-  const rand =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID().slice(0, 8)
-      : Math.random().toString(36).slice(2, 10);
-  return `${prefix}_${rand}`;
+  return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
 }
 
 export type PartialElementInput =

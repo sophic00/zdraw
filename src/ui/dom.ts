@@ -11,12 +11,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
       if (val === undefined || val === null || val === false) continue;
       if (key === "className") {
         el.className = String(val);
-      } else if (key === "style" && typeof val === "string") {
-        el.setAttribute("style", val);
       } else if (key.startsWith("on") && typeof val === "function") {
         el.addEventListener(key.slice(2).toLowerCase(), val as EventListener);
-      } else if (key === "disabled" && val === true) {
-        el.setAttribute("disabled", "");
       } else if (val === true) {
         el.setAttribute(key, "");
       } else {
@@ -36,7 +32,5 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 }
 
 export function clear(el: Element): void {
-  while (el.firstChild) {
-    el.removeChild(el.firstChild);
-  }
+  el.replaceChildren();
 }

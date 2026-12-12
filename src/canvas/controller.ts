@@ -11,10 +11,10 @@ import {
 } from "../../shared/geometry";
 import { extractMermaidFromClipboard } from "../../shared/mermaid";
 import {
-  type ArrowElement,
   type CanvasElement,
   createElement,
   estimateTextDimensions,
+  newElementId,
   type Point,
 } from "../../shared/schema";
 import type { Store, ToolId } from "../state";
@@ -23,11 +23,11 @@ import type { CanvasRenderer } from "./renderer";
 
 type DragSession =
   | { kind: "pan"; startScreen: Point; startCam: { x: number; y: number } }
-  | { kind: "marquee"; startWorld: Point; currentWorld: Point }
+  | { kind: "marquee"; startWorld: Point }
   | {
       kind: "move";
       startWorld: Point;
-      initialPositions: Map<string, { x: number; y: number; points?: Point[] }>;
+      initialPositions: Map<string, { x: number; y: number }>;
       moved: boolean;
     }
   | {
@@ -36,7 +36,6 @@ type DragSession =
       handle: HandleId;
       startWorld: Point;
       initialBounds: RectBounds;
-      initialElement: CanvasElement;
     }
   | {
       kind: "arrow-handle";
@@ -53,7 +52,6 @@ type DragSession =
       kind: "create-arrow";
       id: string;
       startWorld: Point;
-      startId?: string;
     }
   | {
       kind: "create-freedraw";
@@ -100,7 +98,7 @@ export class CanvasController {
   ) {
     this.bindEvents();
     this.cleanupFns.push(this.store.subscribe(() => this.scheduleRender()));
-    if (typeof document !== "undefined" && document.fonts) {
+    if (document.fonts) {
       void document.fonts.load('16px "Excalifont"').then(() => this.scheduleRender());
       void document.fonts.ready.then(() => this.scheduleRender());
       const onFontLoaded = () => this.scheduleRender();
@@ -172,6 +170,23 @@ export class CanvasController {
     return null;
   }
 
+  private hitTestSelectedHandle(
+    wx: number,
+    wy: number,
+    sel: CanvasElement,
+    map: ReadonlyMap<string, CanvasElement>,
+    zoom: number,
+  ): HandleId | null {
+    const arrowPts =
+      sel.type === "arrow"
+        ? (() => {
+            const { points } = getArrowPathPoints(sel, map);
+            return { start: points[0]!, end: points[points.length - 1]! };
+          })()
+        : undefined;
+    return hitTestSelectionHandles(wx, wy, getElementBounds(sel, map), zoom, arrowPts);
+  }
+
   private updateCursor(wx: number, wy: number): void {
     const st = this.store.state;
     if (st.mode !== "owner" || st.tool === "pan" || this.spacePressed) {
@@ -188,19 +203,7 @@ export class CanvasController {
       const map = buildElementMap(elements);
       const sel = map.get(id);
       if (sel) {
-        const handle =
-          sel.type === "arrow"
-            ? hitTestSelectionHandles(
-                wx,
-                wy,
-                getElementBounds(sel, map),
-                st.camera.zoom,
-                (() => {
-                  const { points } = getArrowPathPoints(sel, map);
-                  return { start: points[0]!, end: points[points.length - 1]! };
-                })(),
-              )
-            : hitTestSelectionHandles(wx, wy, getElementBounds(sel, map), st.camera.zoom);
+        const handle = this.hitTestSelectedHandle(wx, wy, sel, map, st.camera.zoom);
         if (handle) {
           this.canvas.style.cursor =
             handle === "nw" || handle === "se"
@@ -229,7 +232,6 @@ export class CanvasController {
       const st = this.store.state;
       const world = this.screenToWorld(e.clientX, e.clientY);
 
-      // Middle click, Spacebar, pan tool, or share mode -> pan
       if (e.button === 1 || this.spacePressed || st.tool === "pan" || st.mode !== "owner") {
         this.drag = {
           kind: "pan",
@@ -244,26 +246,11 @@ export class CanvasController {
         const elements = st.board?.elements ?? [];
         const map = buildElementMap(elements);
 
-        // Check resize / arrow endpoint handle if 1 item selected
         if (st.selectedIds.size === 1) {
           const selId = Array.from(st.selectedIds)[0]!;
           const sel = map.get(selId);
           if (sel) {
-            const bounds = getElementBounds(sel, map);
-            const arrowPts =
-              sel.type === "arrow"
-                ? (() => {
-                    const { points } = getArrowPathPoints(sel, map);
-                    return { start: points[0]!, end: points[points.length - 1]! };
-                  })()
-                : undefined;
-            const handle = hitTestSelectionHandles(
-              world[0],
-              world[1],
-              bounds,
-              st.camera.zoom,
-              arrowPts,
-            );
+            const handle = this.hitTestSelectedHandle(world[0], world[1], sel, map, st.camera.zoom);
             if (handle === "arrow-start" || handle === "arrow-end") {
               this.drag = {
                 kind: "arrow-handle",
@@ -279,7 +266,6 @@ export class CanvasController {
                 handle,
                 startWorld: world,
                 initialBounds: { x: sel.x, y: sel.y, width: sel.width, height: sel.height },
-                initialElement: sel,
               };
               return;
             }
@@ -297,15 +283,11 @@ export class CanvasController {
           }
           this.store.setState({ selectedIds: nextSelected });
 
-          const initialPositions = new Map<string, { x: number; y: number; points?: Point[] }>();
+          const initialPositions = new Map<string, { x: number; y: number }>();
           for (const id of nextSelected) {
             const el = map.get(id);
             if (el) {
-              initialPositions.set(id, {
-                x: el.x,
-                y: el.y,
-                points: "points" in el ? el.points.map((p) => [...p] as Point) : undefined,
-              });
+              initialPositions.set(id, { x: el.x, y: el.y });
             }
           }
           this.drag = {
@@ -317,15 +299,13 @@ export class CanvasController {
           return;
         }
 
-        // Empty space -> marquee select
         if (!e.shiftKey) {
           this.store.setState({ selectedIds: new Set() });
         }
-        this.drag = { kind: "marquee", startWorld: world, currentWorld: world };
+        this.drag = { kind: "marquee", startWorld: world };
         return;
       }
 
-      // Text tool: click to place & immediately open inline editor
       if (st.tool === "text") {
         const el = createElement({
           type: "text",
@@ -365,7 +345,6 @@ export class CanvasController {
           kind: "create-arrow",
           id: el.id,
           startWorld: world,
-          startId: snap?.id,
         };
         return;
       }
@@ -390,7 +369,6 @@ export class CanvasController {
         return;
       }
 
-      // rectangle, ellipse, diamond, frame
       const shapeTool = st.tool;
       const el = createElement({
         type: shapeTool,
@@ -447,7 +425,6 @@ export class CanvasController {
       }
 
       if (d.kind === "marquee") {
-        d.currentWorld = world;
         const x = Math.min(d.startWorld[0], world[0]);
         const y = Math.min(d.startWorld[1], world[1]);
         const width = Math.abs(world[0] - d.startWorld[0]);
@@ -510,8 +487,8 @@ export class CanvasController {
 
       if (d.kind === "arrow-handle") {
         const elements = this.store.state.board?.elements ?? [];
-        const arrow = elements.find((el) => el.id === d.id) as ArrowElement | undefined;
-        if (!arrow) return;
+        const arrow = elements.find((el) => el.id === d.id);
+        if (!arrow || arrow.type !== "arrow") return;
         const snap = this.findSnapShapeAt(world[0], world[1], arrow.id);
         this.snapTargetId = snap?.id ?? null;
 
@@ -639,10 +616,8 @@ export class CanvasController {
         }
         this.store.setState({ tool: "select" });
       } else if (d.kind === "create-arrow") {
-        const el = this.store.state.board?.elements.find((x) => x.id === d.id) as
-          | ArrowElement
-          | undefined;
-        if (el) {
+        const el = this.store.state.board?.elements.find((x) => x.id === d.id);
+        if (el?.type === "arrow") {
           const end = el.points[el.points.length - 1]!;
           if (Math.hypot(end[0], end[1]) < 8 && !el.endId) {
             this.store.commitOps([{ op: "delete", ids: [el.id] }], false);
@@ -664,12 +639,7 @@ export class CanvasController {
         if (movedEls.length > 0) {
           this.store.commitOps([{ op: "upsert", elements: movedEls }], true);
         }
-      } else if (d.kind === "resize") {
-        const el = this.store.state.board?.elements.find((x) => x.id === d.id);
-        if (el) {
-          this.store.commitOps([{ op: "upsert", elements: [el] }], true);
-        }
-      } else if (d.kind === "arrow-handle") {
+      } else if (d.kind === "resize" || d.kind === "arrow-handle") {
         const el = this.store.state.board?.elements.find((x) => x.id === d.id);
         if (el) {
           this.store.commitOps([{ op: "upsert", elements: [el] }], true);
@@ -886,7 +856,7 @@ export class CanvasController {
     const selected = st.board.elements.filter((e) => st.selectedIds.has(e.id));
     const clones: CanvasElement[] = selected.map((el) => ({
       ...el,
-      id: `${el.type.slice(0, 4)}_${crypto.randomUUID().slice(0, 8)}`,
+      id: newElementId(el.type.slice(0, 4)),
       x: el.x + 24,
       y: el.y + 24,
     }));

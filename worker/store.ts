@@ -23,19 +23,15 @@ export interface BoardStore {
   resolveShareToken(shareToken: string): Promise<string | null>;
 }
 
-function parseSnapshot(raw: unknown): BoardSnapshot {
-  return BoardSnapshotSchema.parse(raw);
-}
-
 function parseNullableSnapshot(raw: unknown): BoardSnapshot | null {
   return raw == null ? null : BoardSnapshotSchema.parse(raw);
 }
 
-export function generateBoardId(): string {
+function generateBoardId(): string {
   return `brd_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
-export function generateShareToken(): string {
+function generateShareToken(): string {
   const bytes = new Uint8Array(18);
   crypto.getRandomValues(bytes);
   let token = "";
@@ -64,7 +60,7 @@ export function createWorkerBoardStore(env: Env): BoardStore {
     async createBoard(title = "Untitled Board", initialElements = []) {
       const id = generateBoardId();
       const stub = getBoardStub(id);
-      return parseSnapshot(await stub.initBoard(id, title, initialElements));
+      return BoardSnapshotSchema.parse(await stub.initBoard(id, title, initialElements));
     },
 
     async getBoard(boardId) {
@@ -77,7 +73,7 @@ export function createWorkerBoardStore(env: Env): BoardStore {
       if (!(await stub.exists())) {
         return null;
       }
-      return parseSnapshot(await stub.applyMutation(ops, source, clientId, boardId));
+      return BoardSnapshotSchema.parse(await stub.applyMutation(ops, source, clientId, boardId));
     },
 
     async deleteBoard(boardId) {

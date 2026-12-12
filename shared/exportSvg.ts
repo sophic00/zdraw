@@ -8,6 +8,7 @@ import {
 import type { BoardSnapshot, CanvasElement, FontFamily, Point } from "./schema";
 import {
   drawableToSvgPaths,
+  escapeXml,
   getAdaptiveRadius,
   getArrowHeadWings,
   getArrowLabelAnchor,
@@ -25,15 +26,6 @@ import {
   resolveStroke,
   type ThemeMode,
 } from "./theme";
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
 
 function cssFont(family: FontFamily): string {
   if (family === "mono") return "ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -103,7 +95,7 @@ function renderElementSvg(
   renderMermaid?: (code: string) => { svg: string; width: number; height: number } | null,
 ): string {
   const stroke = resolveStroke(el.stroke, theme);
-  const fillStyle = el.fillStyle ?? "hachure";
+  const fillStyle = el.fillStyle;
   const resolvedFill = resolveFill(el.fill, fillStyle, theme);
   const hasFill = resolvedFill !== "transparent";
   const fillAttr = hasFill ? resolvedFill : "none";
@@ -113,7 +105,7 @@ function renderElementSvg(
     const useDefaultFill =
       !hasFill || (theme === "dark" && el.fill === "rgba(37, 99, 235, 0.04)");
     const frameFill = useDefaultFill ? getFrameDefaultFill(theme) : resolvedFill;
-    const labelFont = el.fontFamily ?? "hand";
+    const labelFont = el.fontFamily;
     const labelHtml = el.label
       ? `<text x="${el.x + 12}" y="${el.y + 22}" font-family="${cssFont(labelFont)}" font-size="14" fill="${escapeXml(stroke)}">${escapeXml(el.label)}</text>`
       : "";
@@ -269,7 +261,6 @@ function renderElementSvg(
     return `<g${opacityAttr}>${shaftSvg}${heads.join("")}${labelSvg}</g>`;
   }
 
-  // mermaid
   if (renderMermaid) {
     const rendered = renderMermaid(el.code);
     if (rendered) {

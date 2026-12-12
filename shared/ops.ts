@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { buildElementMap, resolveArrowEndpoints } from "./geometry";
+import { resolveArrowEndpoints } from "./geometry";
 import {
   BackgroundStyleSchema,
   type BackgroundStyle,
   type CanvasElement,
   CanvasElementSchema,
+  type Point,
 } from "./schema";
 
 export const UpsertOpSchema = z.object({
@@ -107,7 +108,7 @@ export function applyOps(state: BoardStateSlice, ops: readonly BoardOp[]): Board
     if (op.op === "delete") {
       if (op.ids.length === 0) continue;
       const deleteSet = new Set(op.ids);
-      const snapshotBefore = buildElementMap(Array.from(map.values()));
+      const snapshotBefore = new Map(map);
 
       // Unbind any surviving arrows referencing deleted targets so they stay at current endpoints
       for (const [id, el] of map.entries()) {
@@ -117,12 +118,12 @@ export function applyOps(state: BoardStateSlice, ops: readonly BoardOp[]): Board
         if (!startDeleted && !endDeleted) continue;
 
         const { start, end } = resolveArrowEndpoints(el, snapshotBefore);
-        const relPoints =
+        const relPoints: Point[] =
           el.points.length <= 2
-            ? ([
+            ? [
                 [0, 0],
                 [end[0] - start[0], end[1] - start[1]],
-              ] as [number, number][])
+              ]
             : el.points;
 
         map.set(id, {

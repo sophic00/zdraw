@@ -19,6 +19,8 @@ export type HandleId =
   | "arrow-start"
   | "arrow-end";
 
+const EMPTY_ELEMENT_MAP: ReadonlyMap<string, CanvasElement> = new Map();
+
 export function buildElementMap(elements: readonly CanvasElement[]): Map<string, CanvasElement> {
   const map = new Map<string, CanvasElement>();
   for (const el of elements) {
@@ -113,7 +115,6 @@ export function getCurvedControlPoint(start: Point, end: Point): Point {
   const len = Math.hypot(dx, dy);
   if (len < 1) return [mx, my];
   const offset = Math.min(48, Math.max(16, len * 0.16));
-  // Perpendicular normal
   const nx = -dy / len;
   const ny = dx / len;
   return [mx + nx * offset, my + ny * offset];
@@ -169,11 +170,10 @@ export function getArrowPathPoints(
 
 export function getElementBounds(
   el: CanvasElement,
-  elementMap?: ReadonlyMap<string, CanvasElement>,
+  elementMap: ReadonlyMap<string, CanvasElement> = EMPTY_ELEMENT_MAP,
 ): RectBounds {
   if (el.type === "arrow") {
-    const map = elementMap ?? new Map<string, CanvasElement>();
-    const { points } = getArrowPathPoints(el, map);
+    const { points } = getArrowPathPoints(el, elementMap);
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -317,7 +317,6 @@ export function hitTestElement(
     return Math.abs(x - cx) / rx + Math.abs(y - cy) / ry <= 1;
   }
 
-  // rectangle, text, mermaid
   return (
     x >= el.x - tolerance &&
     x <= el.x + el.width + tolerance &&

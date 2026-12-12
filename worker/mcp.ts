@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getSceneBounds } from "../shared/geometry";
 import { layoutDiagram } from "../shared/layout";
 import { buildMermaidImportElements } from "../shared/mermaid";
+import type { BoardOp } from "../shared/ops";
 import {
   ArrowRoutingSchema,
   createElement,
@@ -257,9 +258,7 @@ const TOOLS: ToolDef[] = [
     async run(raw, store) {
       const args = DrawElementsArgs.parse(raw);
       const elements = args.elements.map(buildElementFromToolInput);
-      const op = args.replace
-        ? ({ op: "replace_all", elements } as const)
-        : ({ op: "upsert", elements } as const);
+      const op: BoardOp = { op: args.replace ? "replace_all" : "upsert", elements };
       const updated = await store.applyOps(args.boardId, [op], "agent");
       if (!updated) throw new Error(`Board '${args.boardId}' not found`);
       return {
@@ -341,9 +340,7 @@ const TOOLS: ToolDef[] = [
         origin: args.origin,
         style: args.style,
       });
-      const op = args.replace
-        ? ({ op: "replace_all", elements } as const)
-        : ({ op: "upsert", elements } as const);
+      const op: BoardOp = { op: args.replace ? "replace_all" : "upsert", elements };
       const updated = await store.applyOps(args.boardId, [op], "agent");
       if (!updated) throw new Error(`Board '${args.boardId}' not found`);
       return {
@@ -376,9 +373,7 @@ const TOOLS: ToolDef[] = [
         throw new Error(built.error);
       }
 
-      const op = args.replace
-        ? ({ op: "replace_all", elements: built.elements } as const)
-        : ({ op: "upsert", elements: built.elements } as const);
+      const op: BoardOp = { op: args.replace ? "replace_all" : "upsert", elements: built.elements };
       const updated = await store.applyOps(args.boardId, [op], "agent");
       if (!updated) throw new Error(`Board '${args.boardId}' not found`);
       return {

@@ -50,6 +50,24 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
+function badRequest(error: z.ZodError, fallback = "Invalid body"): Response {
+  return Response.json({ error: error.issues[0]?.message ?? fallback }, { status: 400 });
+}
+
+function forwardBoardSocket(
+  request: Request,
+  env: Env,
+  boardId: string,
+  role: "owner" | "viewer",
+): Promise<Response> {
+  const internalUrl = new URL(request.url);
+  const clientId = internalUrl.searchParams.get("clientId") ?? crypto.randomUUID().slice(0, 8);
+  internalUrl.searchParams.set("role", role);
+  internalUrl.searchParams.set("clientId", clientId);
+  const stub = env.BOARD_DO.get(env.BOARD_DO.idFromName(boardId));
+  return stub.fetch(new Request(internalUrl.toString(), request));
+}
+
 export async function handleWorkerRequest(
   request: Request,
   env: Env,
@@ -100,7 +118,6 @@ export async function handleWorkerRequest(
     );
   }
 
-  // Public read-only share snapshot
   const shareMatch = path.match(/^\/api\/share\/([a-zA-Z0-9_-]+)$/);
   if (shareMatch && request.method === "GET") {
     const board = await store.getBoardByShareToken(shareMatch[1]!);
@@ -117,15 +134,9 @@ export async function handleWorkerRequest(
     if (!boardId) {
       return new Response("Share link not found", { status: 404 });
     }
-    const clientId = url.searchParams.get("clientId") ?? crypto.randomUUID().slice(0, 8);
-    const stub = env.BOARD_DO.get(env.BOARD_DO.idFromName(boardId));
-    const internalUrl = new URL(request.url);
-    internalUrl.searchParams.set("role", "viewer");
-    internalUrl.searchParams.set("clientId", clientId);
-    return stub.fetch(new Request(internalUrl.toString(), request));
+    return forwardBoardSocket(request, env, boardId, "viewer");
   }
 
-  // MCP endpoint (owner Bearer token or session cookie required)
   if (path === "/mcp") {
     if (!(await isOwnerAuthorized(request, env))) {
       return unauthorizedResponse(env);
@@ -139,16 +150,9 @@ export async function handleWorkerRequest(
     if (!(await isOwnerAuthorized(request, env))) {
       return unauthorizedResponse(env);
     }
-    const boardId = wsBoardMatch[1]!;
-    const clientId = url.searchParams.get("clientId") ?? crypto.randomUUID().slice(0, 8);
-    const stub = env.BOARD_DO.get(env.BOARD_DO.idFromName(boardId));
-    const internalUrl = new URL(request.url);
-    internalUrl.searchParams.set("role", "owner");
-    internalUrl.searchParams.set("clientId", clientId);
-    return stub.fetch(new Request(internalUrl.toString(), request));
+    return forwardBoardSocket(request, env, wsBoardMatch[1]!, "owner");
   }
 
-  // Protected /api/* routes
   if (path.startsWith("/api/")) {
     if (!(await isOwnerAuthorized(request, env))) {
       return unauthorizedResponse(env);
@@ -161,12 +165,7 @@ export async function handleWorkerRequest(
 
     if (path === "/api/boards" && request.method === "POST") {
       const parsed = CreateBoardBody.safeParse((await readJsonBody(request)) ?? {});
-      if (!parsed.success) {
-        return Response.json(
-          { error: parsed.error.issues[0]?.message ?? "Invalid body" },
-          { status: 400 },
-        );
-      }
+      if (!parsed.success) return badRequest(parsed.error);
       const board = await store.createBoard(parsed.data.title ?? "Untitled Board");
       return Response.json({ board }, { status: 201 });
     }
@@ -181,12 +180,7 @@ export async function handleWorkerRequest(
       }
       if (request.method === "PATCH") {
         const parsed = PatchBoardBody.safeParse(await readJsonBody(request));
-        if (!parsed.success) {
-          return Response.json(
-            { error: parsed.error.issues[0]?.message ?? "Invalid body" },
-            { status: 400 },
-          );
-        }
+        if (!parsed.success) return badRequest(parsed.error);
         const board = await store.applyOps(
           boardId,
           [
@@ -211,15 +205,10 @@ export async function handleWorkerRequest(
     const opsMatch = path.match(/^\/api\/boards\/([a-zA-Z0-9_-]+)\/ops$/);
     if (opsMatch && request.method === "POST") {
       const parsed = OpsBody.safeParse(await readJsonBody(request));
-      if (!parsed.success) {
-        return Response.json(
-          { error: parsed.error.issues[0]?.message ?? "Invalid ops" },
-          { status: 400 },
-        );
-      }
+      if (!parsed.success) return badRequest(parsed.error, "Invalid ops");
       const board = await store.applyOps(
         opsMatch[1]!,
-        parsed.data.ops as BoardOp[],
+        parsed.data.ops,
         parsed.data.source,
         parsed.data.clientId,
       );
@@ -230,12 +219,7 @@ export async function handleWorkerRequest(
     const shareToggleMatch = path.match(/^\/api\/boards\/([a-zA-Z0-9_-]+)\/share$/);
     if (shareToggleMatch && request.method === "POST") {
       const parsed = ShareBody.safeParse(await readJsonBody(request));
-      if (!parsed.success) {
-        return Response.json(
-          { error: parsed.error.issues[0]?.message ?? "Invalid body" },
-          { status: 400 },
-        );
-      }
+      if (!parsed.success) return badRequest(parsed.error);
       const board = await store.setShareToken(shareToggleMatch[1]!, parsed.data.enabled);
       if (!board) return Response.json({ error: "Board not found" }, { status: 404 });
       return Response.json({ board, shareToken: board.shareToken });
@@ -245,12 +229,7 @@ export async function handleWorkerRequest(
     if (mermaidMatch && request.method === "POST") {
       const boardId = mermaidMatch[1]!;
       const parsed = MermaidBody.safeParse(await readJsonBody(request));
-      if (!parsed.success) {
-        return Response.json(
-          { error: parsed.error.issues[0]?.message ?? "Invalid body" },
-          { status: 400 },
-        );
-      }
+      if (!parsed.success) return badRequest(parsed.error);
 
       const existing = await store.getBoard(boardId);
       if (!existing) {
@@ -280,7 +259,6 @@ export async function handleWorkerRequest(
     return Response.json({ error: "Not found" }, { status: 404 });
   }
 
-  // Serve SPA assets
   if (env.ASSETS) {
     return env.ASSETS.fetch(request);
   }

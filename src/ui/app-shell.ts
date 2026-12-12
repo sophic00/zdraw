@@ -45,7 +45,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
 
   // Persistent canvas stage so re-renders of HUD never tear down the canvas or active modal
   const workspace = h("div", { className: "workspace" });
-  const canvasEl = h("canvas", { className: "canvas-el" }) as HTMLCanvasElement;
+  const canvasEl = h("canvas", { className: "canvas-el" });
   const mermaidLayer = h("div", { className: "mermaid-layer" });
   const hudRoot = h("div", { className: "hud-root" });
   const modalRoot = h("div", { className: "modal-root" });
@@ -74,7 +74,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
   function renderHud() {
     const st = store.state;
 
-    // Wait for auth check
     if (!st.authChecked) {
       resetModalRoot();
       clear(root);
@@ -88,7 +87,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
       return;
     }
 
-    // Auth gate
     if (!st.authenticated && st.mode === "owner") {
       resetModalRoot();
       controller?.destroy();
@@ -98,7 +96,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
       return;
     }
 
-    // Share error screen
     if (st.mode === "share" && st.error && !st.board) {
       resetModalRoot();
       clear(root);
@@ -117,7 +114,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
       return;
     }
 
-    // Ensure workspace + controller mounted
     if (root.firstChild !== workspace) {
       clear(root);
       root.appendChild(workspace);
@@ -131,15 +127,13 @@ export function mountApp(root: HTMLElement, store: Store): void {
     const isOwner = st.mode === "owner";
     const board = st.board;
 
-    // Top bar
     const titleInput = h("input", {
       className: "title-input",
       type: "text",
       maxlength: "160",
-      value: board?.title ?? "Untitled Board",
       disabled: !isOwner,
       "aria-label": "Board title",
-    }) as HTMLInputElement;
+    });
     titleInput.value = board?.title ?? "Untitled Board";
     titleInput.addEventListener("change", () => {
       const next = titleInput.value.trim().slice(0, 160);
@@ -232,7 +226,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
 
     hudRoot.appendChild(h("div", { className: "top-bar" }, topLeft, topRight));
 
-    // Empty hint
     if (board && board.elements.length === 0) {
       hudRoot.appendChild(
         h(
@@ -250,7 +243,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
       );
     }
 
-    // Left tool rail (owner only)
     if (isOwner) {
       hudRoot.appendChild(
         h(
@@ -273,7 +265,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
       );
     }
 
-    // Contextual Inspector (only when 1+ element selected in owner mode)
     if (isOwner && board && st.selectedIds.size > 0) {
       const selected = board.elements.filter((el) => st.selectedIds.has(el.id));
       if (selected.length > 0) {
@@ -281,7 +272,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
       }
     }
 
-    // Bottom bar
     const exportWrap = h("div", { className: "export-wrap" });
     const exportBtn = h(
       "button",
@@ -454,7 +444,6 @@ function renderInspector(
     store.commitOps(ids.map((id) => ({ op: "patch", id, changes })));
   };
 
-  const hasArrow = selected.some((s) => s.type === "arrow");
   const allMermaid = selected.every((s) => s.type === "mermaid");
   const singleMermaid = selected.length === 1 && first.type === "mermaid" ? first : null;
   const canConvertMermaid = singleMermaid ? parseMermaidToShapes(singleMermaid.code).ok : false;
@@ -544,7 +533,7 @@ function renderInspector(
             h(
               "button",
               {
-                className: `seg-btn${(first.fillStyle ?? "hachure") === opt.value ? " active" : ""}`,
+                className: `seg-btn${first.fillStyle === opt.value ? " active" : ""}`,
                 onClick: () => {
                   store.setState({ defaults: { ...store.state.defaults, fillStyle: opt.value } });
                   patchAll({ fillStyle: opt.value });
@@ -620,7 +609,7 @@ function renderInspector(
             h(
               "button",
               {
-                className: `seg-btn${(first.fontFamily ?? "hand") === opt.value ? " active" : ""}`,
+                className: `seg-btn${first.fontFamily === opt.value ? " active" : ""}`,
                 onClick: () => {
                   store.setState({ defaults: { ...store.state.defaults, fontFamily: opt.value } });
                   patchAll({ fontFamily: opt.value });
@@ -631,8 +620,7 @@ function renderInspector(
           ),
         ),
       ),
-    hasArrow &&
-      first.type === "arrow" &&
+    first.type === "arrow" &&
       h(
         "div",
         { className: "insp-section" },
@@ -698,7 +686,7 @@ function renderAuthScreen(store: Store): HTMLElement {
     type: "password",
     placeholder: "Enter ZDRAW_TOKEN",
     "aria-label": "Access token",
-  }) as HTMLInputElement;
+  });
   const errEl = h("div", { className: "error-text" });
   const submitBtn = h("button", { className: "btn btn-primary", type: "submit" }, "Sign in");
 

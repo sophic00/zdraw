@@ -212,7 +212,7 @@ export class Store {
   async bootstrapOwner(): Promise<void> {
     const { boards } = await api.listBoards();
     const urlBoard = new URLSearchParams(window.location.search).get("board");
-    let targetId = urlBoard && boards.some((b) => b.id === urlBoard) ? urlBoard : boards[0]?.id;
+    const targetId = urlBoard && boards.some((b) => b.id === urlBoard) ? urlBoard : boards[0]?.id;
 
     if (!targetId) {
       const { board } = await api.createBoard("Untitled Board");

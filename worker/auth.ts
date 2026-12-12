@@ -78,30 +78,24 @@ export function parseCookie(header: string | null, name: string): string | null 
   return null;
 }
 
-export function buildSessionCookie(sessionToken: string, requestUrl: string): string {
-  const isHttps = new URL(requestUrl).protocol === "https:";
+function formatSessionCookie(value: string, maxAge: number, requestUrl: string): string {
   const attrs = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionToken)}`,
+    `${SESSION_COOKIE_NAME}=${value}`,
     "HttpOnly",
     "SameSite=Lax",
     "Path=/",
-    "Max-Age=2592000",
+    `Max-Age=${maxAge}`,
   ];
-  if (isHttps) attrs.push("Secure");
+  if (new URL(requestUrl).protocol === "https:") attrs.push("Secure");
   return attrs.join("; ");
 }
 
+export function buildSessionCookie(sessionToken: string, requestUrl: string): string {
+  return formatSessionCookie(encodeURIComponent(sessionToken), 2592000, requestUrl);
+}
+
 export function buildClearSessionCookie(requestUrl: string): string {
-  const isHttps = new URL(requestUrl).protocol === "https:";
-  const attrs = [
-    `${SESSION_COOKIE_NAME}=`,
-    "HttpOnly",
-    "SameSite=Lax",
-    "Path=/",
-    "Max-Age=0",
-  ];
-  if (isHttps) attrs.push("Secure");
-  return attrs.join("; ");
+  return formatSessionCookie("", 0, requestUrl);
 }
 
 export async function isOwnerAuthorized(

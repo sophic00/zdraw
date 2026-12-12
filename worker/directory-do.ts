@@ -2,14 +2,14 @@ import { DurableObject } from "cloudflare:workers";
 import type { BoardSummary } from "../shared/schema";
 import type { Env } from "./env";
 
-interface BoardRow {
+type BoardRow = {
   id: string;
   title: string;
   share_token: string | null;
   element_count: number;
   created_at: number;
   updated_at: number;
-}
+};
 
 function rowToSummary(row: BoardRow): BoardSummary {
   return {
@@ -40,21 +40,11 @@ export class BoardDirectoryDO extends DurableObject<Env> {
 
   async listBoards(): Promise<BoardSummary[]> {
     const rows = this.ctx.storage.sql
-      .exec(
+      .exec<BoardRow>(
         "SELECT id, title, share_token, element_count, created_at, updated_at FROM boards ORDER BY updated_at DESC",
       )
-      .toArray() as unknown as BoardRow[];
+      .toArray();
     return rows.map(rowToSummary);
-  }
-
-  async getBoardMeta(id: string): Promise<BoardSummary | null> {
-    const row = this.ctx.storage.sql
-      .exec(
-        "SELECT id, title, share_token, element_count, created_at, updated_at FROM boards WHERE id = ?",
-        id,
-      )
-      .toArray()[0] as unknown as BoardRow | undefined;
-    return row ? rowToSummary(row) : null;
   }
 
   async upsertBoardMeta(summary: BoardSummary): Promise<void> {
@@ -79,19 +69,10 @@ export class BoardDirectoryDO extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM boards WHERE id = ?", id);
   }
 
-  async setShareToken(id: string, token: string | null): Promise<void> {
-    this.ctx.storage.sql.exec(
-      "UPDATE boards SET share_token = ?, updated_at = ? WHERE id = ?",
-      token,
-      Date.now(),
-      id,
-    );
-  }
-
   async resolveShareToken(token: string): Promise<string | null> {
     const row = this.ctx.storage.sql
-      .exec("SELECT id FROM boards WHERE share_token = ?", token)
-      .toArray()[0] as unknown as { id: string } | undefined;
+      .exec<{ id: string }>("SELECT id FROM boards WHERE share_token = ?", token)
+      .toArray()[0];
     return row?.id ?? null;
   }
 }

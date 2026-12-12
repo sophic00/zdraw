@@ -10,9 +10,6 @@ export function getAdaptiveRadius(width: number, height: number, rounded = true)
   return Math.min(Math.min(width, height) * 0.25, 28);
 }
 
-/**
- * Generates an SVG path string for a rectangle with quadratic Bezier rounded corners.
- */
 export function roundedRectSvgPath(
   x: number,
   y: number,
@@ -38,9 +35,6 @@ export function roundedRectSvgPath(
   ].join(" ");
 }
 
-/**
- * Rounds each vertex of a closed polygon with quadratic Bezier arcs.
- */
 export function roundedPolygonSvgPath(
   points: readonly Point[],
   cornerRatio = 0.16,
@@ -87,9 +81,6 @@ export function roundedPolygonSvgPath(
   return segs.join(" ");
 }
 
-/**
- * Softly rounded diamond SVG path matching Excalidraw's diamond tips.
- */
 export function roundedDiamondSvgPath(
   x: number,
   y: number,
@@ -106,9 +97,6 @@ export function roundedDiamondSvgPath(
   ]);
 }
 
-/**
- * Builds a smooth rounded-elbow path for multi-point orthogonal arrows.
- */
 export function roundedPolylineSvgPath(
   points: readonly Point[],
   cornerRadius = 14,
@@ -164,7 +152,7 @@ export function getRoughShapeOptions(
     stroke,
     strokeWidth: el.strokeWidth,
     fill: hasFill ? fill : undefined,
-    fillStyle: el.fillStyle ?? "hachure",
+    fillStyle: el.fillStyle,
     fillWeight: Math.max(0.85, el.strokeWidth * 0.55),
     hachureGap: Math.max(4.5, el.strokeWidth * 3.8),
     hachureAngle: -41,
@@ -174,9 +162,6 @@ export function getRoughShapeOptions(
   };
 }
 
-/**
- * Shared arrowhead wing coordinates for canvas and SVG rendering.
- */
 export function getArrowHeadWings(
   from: Point,
   to: Point,
@@ -191,9 +176,6 @@ export function getArrowHeadWings(
   ];
 }
 
-/**
- * Returns the visual midpoint for placing a label along an arrow path.
- */
 export function getArrowLabelAnchor(points: readonly Point[], controlPoint?: Point): Point {
   const start = points[0]!;
   const end = points[points.length - 1]!;
@@ -211,7 +193,7 @@ export function getArrowLabelAnchor(points: readonly Point[], controlPoint?: Poi
   return [(points[lo]![0] + points[hi]![0]) / 2, (points[lo]![1] + points[hi]![1]) / 2];
 }
 
-function escapeXmlAttr(str: string): string {
+export function escapeXml(str: string): string {
   return str
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -220,13 +202,9 @@ function escapeXmlAttr(str: string): string {
     .replace(/'/g, "&apos;");
 }
 
-/**
- * Converts a RoughJS Drawable into SVG `<path>` elements with rounded caps and joins.
- */
 export function drawableToSvgPaths(
   gen: RoughGenerator,
   drawable: Drawable,
-  extraAttrs = "",
 ): string {
   const paths = gen.toPaths(drawable);
   return paths
@@ -234,7 +212,7 @@ export function drawableToSvgPaths(
       const fill = p.fill ?? "none";
       const stroke = p.stroke ?? "none";
       const sw = p.strokeWidth ?? 1;
-      return `<path d="${escapeXmlAttr(p.d)}" fill="${escapeXmlAttr(fill)}" stroke="${escapeXmlAttr(stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${extraAttrs} />`;
+      return `<path d="${escapeXml(p.d)}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`;
     })
     .join("");
 }

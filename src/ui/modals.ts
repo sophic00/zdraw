@@ -47,8 +47,7 @@ export function renderModal(store: Store): HTMLElement | null {
   if (st.modal === "boards") return renderBoardPicker(store);
   if (st.modal === "mermaid") return renderMermaidModal(store);
   if (st.modal === "agent") return renderAgentModal(store);
-  if (st.modal === "share") return renderShareModal(store);
-  return null;
+  return renderShareModal(store);
 }
 
 function wrapBackdrop(store: Store, modal: HTMLElement): HTMLElement {
@@ -81,7 +80,7 @@ function renderMermaidModal(store: Store): HTMLElement {
     className: "code-box",
     rows: "10",
     spellcheck: "false",
-  }) as HTMLTextAreaElement;
+  });
   textarea.value = code;
 
   const previewBox = h("div", { className: "mermaid-preview" });
@@ -95,7 +94,7 @@ function renderMermaidModal(store: Store): HTMLElement {
     "button",
     { className: "btn btn-primary" },
     editingEl ? "Save Mermaid block" : "Insert as Mermaid block",
-  ) as HTMLButtonElement;
+  );
 
   let peleOk = false;
   let renderedSize = { width: 480, height: 320 };

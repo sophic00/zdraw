@@ -77,7 +77,6 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
     nodeMap.set(n.id, n);
   }
 
-  // Filter edges whose endpoints exist
   const validEdges = edges.filter((e) => nodeMap.has(e.from) && nodeMap.has(e.to));
 
   // Build adjacency for cycle detection (DFS) so cyclic diagrams never loop
@@ -154,7 +153,6 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
     }
   }
 
-  // Group nodes by rank
   let maxRank = 0;
   for (const r of rank.values()) {
     if (r > maxRank) maxRank = r;
@@ -191,7 +189,6 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
     }
   }
 
-  // Measure sizes
   const sizes = new Map<string, { width: number; height: number }>();
   for (const n of nodes) {
     sizes.set(n.id, measureNodeSize(n, fontFamily));
@@ -200,7 +197,6 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
   const layerGap = direction === "LR" ? 124 : 92;
   const siblingGap = direction === "LR" ? 48 : 56;
 
-  // Compute primary-axis depth per layer and secondary-axis span
   const layerPrimarySize = layers.map((layer) =>
     layer.reduce((max, n) => {
       const s = sizes.get(n.id)!;
@@ -248,7 +244,6 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
 
   const result: CanvasElement[] = [];
 
-  // Group frames behind nodes
   const groups = new Map<string, LayoutNodeInput[]>();
   for (const n of nodes) {
     if (!n.group) continue;
@@ -292,7 +287,6 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
     );
   }
 
-  // Shape nodes
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i]!;
     const pos = positions.get(n.id)!;
@@ -316,7 +310,6 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
     );
   }
 
-  // Bound arrows
   for (let i = 0; i < validEdges.length; i++) {
     const e = validEdges[i]!;
     const fromPos = positions.get(e.from)!;

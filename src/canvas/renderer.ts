@@ -254,10 +254,8 @@ export class CanvasRenderer {
       }
     }
 
-    // Selection outlines and handles
     this.drawSelection(ctx, elements, elementMap, overlay);
 
-    // Marquee drag box
     if (overlay.marquee) {
       ctx.save();
       ctx.fillStyle = "rgba(37, 99, 235, 0.08)";
@@ -283,7 +281,7 @@ export class CanvasRenderer {
     bgPaper: string,
   ): void {
     const stroke = resolveStroke(el.stroke, theme);
-    const fillStyle = el.fillStyle ?? "hachure";
+    const fillStyle = el.fillStyle;
     const resolvedFill = resolveFill(el.fill, fillStyle, theme);
     const hasFill = resolvedFill !== "transparent";
 
@@ -293,7 +291,6 @@ export class CanvasRenderer {
     ctx.lineJoin = "round";
 
     if (el.type === "frame") {
-      ctx.save();
       const useDefaultFill =
         !hasFill || (theme === "dark" && el.fill === "rgba(37, 99, 235, 0.04)");
       const frameFill = useDefaultFill ? getFrameDefaultFill(theme) : resolvedFill;
@@ -320,13 +317,12 @@ export class CanvasRenderer {
       }
       if (el.label) {
         ctx.setLineDash([]);
-        ctx.font = canvasFont(14, el.fontFamily ?? "hand", false);
+        ctx.font = canvasFont(14, el.fontFamily);
         ctx.fillStyle = stroke;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillText(el.label, el.x + 12, el.y + 10);
       }
-      ctx.restore();
       ctx.restore();
       return;
     }
@@ -478,7 +474,7 @@ export class CanvasRenderer {
       return;
     }
 
-    // mermaid card placeholder border in canvas (SVG itself renders in mermaidLayer)
+    // Mermaid SVGs render in mermaidLayer
     ctx.restore();
   }
 

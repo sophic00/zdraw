@@ -25,10 +25,6 @@ export function extractMermaidFromClipboard(rawText: string): string | null {
   return detectType(code) !== null ? code : null;
 }
 
-export type MermaidParseResult =
-  | { ok: true; elements: CanvasElement[]; direction: "LR" | "TB" }
-  | { ok: false; error: string };
-
 export type MermaidShapesResult =
   | {
       ok: true;
@@ -143,15 +139,10 @@ function matchNextEdge(line: string): ParsedEdgeMatch | null {
   return { left, arrow, label: label ? unquote(label) : undefined, rest };
 }
 
-/**
- * Parses a Mermaid flowchart/graph into editable native zdraw elements.
- * Non-flowchart Mermaid diagrams (sequence, ER, gantt, etc.) return `{ ok: false }`
- * and should be rendered as a live `pele` Mermaid block instead.
- */
 function parseMermaidFlowchart(
   code: string,
   options?: { origin?: { x: number; y: number }; style?: "sketch" | "crisp" },
-): MermaidParseResult {
+): MermaidShapesResult {
   const rawLines = code
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -241,7 +232,6 @@ function parseMermaidFlowchart(
       if (!edgeMatch) break;
       matchedAnyEdge = true;
 
-      // Determine right-hand side up to next edge if chained
       const nextInRest = matchNextEdge(edgeMatch.rest);
       const rightSegment = nextInRest ? nextInRest.left : edgeMatch.rest;
 
@@ -286,7 +276,7 @@ function parseMermaidFlowchart(
     style: options?.style ?? "sketch",
   });
 
-  return { ok: true, elements, direction };
+  return { ok: true, elements, kind: "flowchart", direction };
 }
 
 interface SeqParticipant {
@@ -450,14 +440,14 @@ export function parseMermaidSequence(
       continue;
     }
 
-    const msgWithLabel = line.match(
-      /^([A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*)\s*(<<-->>|<<->>|-->>|-->|--x|--\)|->>|->|-x|-\))([+-])?\s*([A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*)\s*:\s*(.*)$/,
+    const msgMatch = line.match(
+      /^([A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*)\s*(<<-->>|<<->>|-->>|-->|--x|--\)|->>|->|-x|-\))([+-])?\s*([A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*)(?:\s*:\s*(.*))?$/,
     );
-    if (msgWithLabel) {
-      const from = msgWithLabel[1]!;
-      const arrow = msgWithLabel[2]!;
-      const to = msgWithLabel[4]!;
-      const label = normalizeMermaidLabel(msgWithLabel[5]!);
+    if (msgMatch) {
+      const from = msgMatch[1]!;
+      const arrow = msgMatch[2]!;
+      const to = msgMatch[4]!;
+      const label = msgMatch[5] !== undefined ? normalizeMermaidLabel(msgMatch[5]) : "";
       ensureParticipant(from);
       ensureParticipant(to);
       rows.push({
@@ -465,25 +455,6 @@ export function parseMermaidSequence(
         from,
         to,
         label: label || undefined,
-        dashed: arrow.startsWith("--") || arrow === "<<-->>",
-        bidirectional: arrow.startsWith("<<"),
-      });
-      continue;
-    }
-
-    const msgBare = line.match(
-      /^([A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*)\s*(<<-->>|<<->>|-->>|-->|--x|--\)|->>|->|-x|-\))([+-])?\s*([A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*)$/,
-    );
-    if (msgBare) {
-      const from = msgBare[1]!;
-      const arrow = msgBare[2]!;
-      const to = msgBare[4]!;
-      ensureParticipant(from);
-      ensureParticipant(to);
-      rows.push({
-        kind: "message",
-        from,
-        to,
         dashed: arrow.startsWith("--") || arrow === "<<-->>",
         bidirectional: arrow.startsWith("<<"),
       });
@@ -583,7 +554,6 @@ export function parseMermaidSequence(
   const bottomBoxY = Math.max(cursorY + 24, origin.y + maxBoxH + 120);
   const result: CanvasElement[] = [];
 
-  // 1. Block frames (loop, alt, opt, etc.)
   for (let bIdx = 0; bIdx < closedBlocks.length; bIdx++) {
     const block = closedBlocks[bIdx]!;
     let loIdx = participants.length - 1;
@@ -637,7 +607,6 @@ export function parseMermaidSequence(
     );
   }
 
-  // 2. Top & bottom participant boxes + lifelines
   for (let i = 0; i < participants.length; i++) {
     const p = participants[i]!;
     const size = boxSizes[i]!;
@@ -706,7 +675,6 @@ export function parseMermaidSequence(
     );
   }
 
-  // 3. Messages, self-messages, notes, and dividers
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r]!;
     const y = rowTopY[r]!;
@@ -847,9 +815,7 @@ export function parseMermaidToShapes(
   }
 
   if (/^(?:flowchart|graph)\s+/i.test(firstLine)) {
-    const flow = parseMermaidFlowchart(code, options);
-    if (!flow.ok) return flow;
-    return { ok: true, elements: flow.elements, kind: "flowchart", direction: flow.direction };
+    return parseMermaidFlowchart(code, options);
   }
 
   if (/^sequenceDiagram\b/i.test(firstLine)) {
