@@ -42,8 +42,47 @@ const DARK_HACHURE_FILL_MAP: Record<string, string> = {
   "#FFFFFF": "#363A36",
 };
 
+export const PELE_THEME_VARS: Record<
+  ThemeMode,
+  {
+    bg: string;
+    surface: string;
+    surfaceAlt: string;
+    fg: string;
+    muted: string;
+    border: string;
+    line: string;
+    accent: string;
+  }
+> = {
+  light: {
+    bg: "#FFFFFF",
+    surface: "#CBD5E1",
+    surfaceAlt: "#F1F5F9",
+    fg: "#0F172A",
+    muted: "#475569",
+    border: "#1E293B",
+    line: "#334155",
+    accent: "#2563EB",
+  },
+  dark: {
+    bg: "#111311",
+    surface: "#2E322E",
+    surfaceAlt: "#1A1C1A",
+    fg: "#F2F2F2",
+    muted: "#9A9E9A",
+    border: "#D4D8D4",
+    line: "#B5BAB5",
+    accent: "#60A5FA",
+  },
+};
+
 export function getCanvasBg(theme: ThemeMode): string {
   return theme === "dark" ? "#040804" : "#F8FAFC";
+}
+
+export function getSurfaceBg(theme: ThemeMode): string {
+  return PELE_THEME_VARS[theme].bg;
 }
 
 export function getGridDotColor(theme: ThemeMode): string {

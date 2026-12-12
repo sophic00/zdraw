@@ -5,6 +5,7 @@ import {
   type BoardSnapshot,
   type CanvasElement,
   CanvasElementSchema,
+  migrateLegacyElementStyle,
 } from "../shared/schema";
 import type { Env } from "./env";
 
@@ -100,20 +101,7 @@ export class BoardDO extends DurableObject<Env> {
         try {
           const parsed = CanvasElementSchema.safeParse(JSON.parse(row.data));
           if (!parsed.success) continue;
-          const el = { ...parsed.data };
-          let changed = false;
-
-          if (el.fontFamily === "sans") {
-            el.fontFamily = "hand";
-            changed = true;
-          }
-          if (el.type === "frame" && el.roughness === 0) {
-            el.roughness = 1.0;
-            changed = true;
-          } else if (el.roughness === 1.2 || el.roughness === 1.15) {
-            el.roughness = 1.5;
-            changed = true;
-          }
+          const { element: el, changed } = migrateLegacyElementStyle(parsed.data);
 
           if (changed) {
             this.ctx.storage.sql.exec(

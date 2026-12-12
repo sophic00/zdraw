@@ -1,11 +1,13 @@
 import { render as renderPele } from "pele";
 import { parseMermaidToShapes } from "../../shared/mermaid";
-import { createElement, seedFromId } from "../../shared/schema";
+import { createElement, seedFromId, type MermaidElement } from "../../shared/schema";
 import { api } from "../api";
 import { sketchifyMermaidSvg } from "../canvas/rough-svg";
 import type { Store } from "../state";
+import { renderBoardPicker, resetBoardPickerSession } from "./board-picker";
 import { clear, h } from "./dom";
 import { icons } from "./icons";
+import { convertMermaidToShapes } from "./mermaid-actions";
 
 const MERMAID_PRESETS = {
   flowchart: `flowchart LR
@@ -37,8 +39,12 @@ const MERMAID_PRESETS = {
 
 export function renderModal(store: Store): HTMLElement | null {
   const st = store.state;
+  if (st.modal !== "boards") {
+    resetBoardPickerSession();
+  }
   if (!st.modal) return null;
 
+  if (st.modal === "boards") return renderBoardPicker(store);
   if (st.modal === "mermaid") return renderMermaidModal(store);
   if (st.modal === "agent") return renderAgentModal(store);
   if (st.modal === "share") return renderShareModal(store);
@@ -64,10 +70,12 @@ function wrapBackdrop(store: Store, modal: HTMLElement): HTMLElement {
 function renderMermaidModal(store: Store): HTMLElement {
   const st = store.state;
   const editingEl = st.editingMermaidId
-    ? st.board?.elements.find((e) => e.id === st.editingMermaidId && e.type === "mermaid")
+    ? st.board?.elements.find(
+        (e): e is MermaidElement => e.id === st.editingMermaidId && e.type === "mermaid",
+      )
     : undefined;
 
-  let code = editingEl && editingEl.type === "mermaid" ? editingEl.code : MERMAID_PRESETS.flowchart;
+  let code = editingEl ? editingEl.code : MERMAID_PRESETS.flowchart;
 
   const textarea = h("textarea", {
     className: "code-box",
@@ -78,7 +86,11 @@ function renderMermaidModal(store: Store): HTMLElement {
 
   const previewBox = h("div", { className: "mermaid-preview" });
   const hintBox = h("div", { className: "muted-text" });
-  const shapesBtn = h("button", { className: "btn" }, "Convert to editable shapes") as HTMLButtonElement;
+  const shapesBtn = h(
+    "button",
+    { className: "btn", style: "border:1px solid var(--border);" },
+    "Convert to editable shapes",
+  );
   const blockBtn = h(
     "button",
     { className: "btn btn-primary" },
@@ -107,10 +119,16 @@ function renderMermaidModal(store: Store): HTMLElement {
     }
 
     const shapesResult = parseMermaidToShapes(code);
-    shapesBtn.disabled = !shapesResult.ok || Boolean(editingEl);
+    shapesBtn.disabled = !shapesResult.ok;
     blockBtn.disabled = !peleOk;
-    if (editingEl) {
-      hintBox.textContent = "Editing existing Mermaid block (rendered synchronously by Pele).";
+    if (editingEl && shapesResult.ok) {
+      hintBox.textContent =
+        shapesResult.kind === "sequence"
+          ? "Sequence diagram detected: convert this block into editable boxes, lifelines & arrows, or save changes as a live Pele block."
+          : "Flowchart detected: convert this block into editable shapes, or save changes as a live Pele block.";
+    } else if (editingEl) {
+      hintBox.textContent =
+        "Editing existing Mermaid block (rendered synchronously by Pele). Non-flowchart/sequence diagrams stay as live Pele blocks.";
     } else if (shapesResult.ok) {
       hintBox.textContent =
         shapesResult.kind === "sequence"
@@ -126,8 +144,9 @@ function renderMermaidModal(store: Store): HTMLElement {
   updatePreview();
 
   blockBtn.addEventListener("click", () => {
-    if (!peleOk || !st.board) return;
-    if (editingEl && editingEl.type === "mermaid") {
+    const cur = store.state;
+    if (!peleOk || !cur.board) return;
+    if (editingEl) {
       store.commitOps([
         {
           op: "patch",
@@ -136,7 +155,7 @@ function renderMermaidModal(store: Store): HTMLElement {
         },
       ]);
     } else {
-      const cam = st.camera;
+      const cam = cur.camera;
       const centerX = (window.innerWidth / 2 - cam.x) / cam.zoom - renderedSize.width / 2;
       const centerY = (window.innerHeight / 2 - cam.y) / cam.zoom - renderedSize.height / 2;
       const el = createElement({
@@ -154,20 +173,7 @@ function renderMermaidModal(store: Store): HTMLElement {
   });
 
   shapesBtn.addEventListener("click", () => {
-    const cam = st.camera;
-    const ox = (window.innerWidth / 2 - cam.x) / cam.zoom - 240;
-    const oy = (window.innerHeight / 2 - cam.y) / cam.zoom - 120;
-    const parsed = parseMermaidToShapes(code, {
-      origin: { x: Math.round(ox), y: Math.round(oy) },
-      style: st.defaults.roughness > 0.1 ? "sketch" : "crisp",
-    });
-    if (!parsed.ok) return;
-    store.commitOps([{ op: "upsert", elements: parsed.elements }]);
-    store.setState({
-      selectedIds: new Set(parsed.elements.map((e) => e.id)),
-      modal: null,
-      editingMermaidId: null,
-    });
+    convertMermaidToShapes(store, code, editingEl);
   });
 
   const modal = h(

@@ -212,4 +212,38 @@ describe("Remote MCP & auth", () => {
     const boardAfterDelete = await store.getBoard(boardId);
     expect(boardAfterDelete?.elements.some((e) => e.id === "db")).toBe(false);
   });
+
+  it("deduplicates overlapping node IDs when import_mermaid runs twice with replace=false", async () => {
+    const store = createMemoryStore();
+    const created = await store.createBoard("Dedupe");
+
+    const first = await callMcp(store, "tools/call", {
+      name: "import_mermaid",
+      arguments: {
+        boardId: created.id,
+        mode: "shapes",
+        replace: false,
+        code: "flowchart LR\n  A[First A] --> B[First B]",
+      },
+    });
+    expect((first.body.result as { isError?: boolean }).isError).toBeUndefined();
+
+    const second = await callMcp(store, "tools/call", {
+      name: "import_mermaid",
+      arguments: {
+        boardId: created.id,
+        mode: "shapes",
+        replace: false,
+        code: "flowchart LR\n  A[Second A] --> B[Second B]",
+      },
+    });
+    expect((second.body.result as { isError?: boolean }).isError).toBeUndefined();
+
+    const board = await store.getBoard(created.id);
+    const labels = (board?.elements ?? []).filter((e) => e.type !== "arrow").map((e) => e.label);
+    expect(labels).toContain("First A");
+    expect(labels).toContain("First B");
+    expect(labels).toContain("Second A");
+    expect(labels).toContain("Second B");
+  });
 });

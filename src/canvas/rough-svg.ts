@@ -2,7 +2,7 @@ import rough from "roughjs";
 import type { Options } from "roughjs/bin/core";
 import type { Point } from "../../shared/schema";
 import { roundedPolygonSvgPath, roundedRectSvgPath } from "../../shared/sketch";
-import type { ThemeMode } from "../../shared/theme";
+import { PELE_THEME_VARS, type ThemeMode } from "../../shared/theme";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -230,28 +230,17 @@ export function sketchifyMermaidSvg(svgMarkup: string, seed = 1): string {
  * exported standalone SVGs and PNGs render accurately outside the page CSS.
  */
 export function inlinePeleThemeVars(svgMarkup: string, theme: ThemeMode): string {
-  const vars: Record<string, string> =
-    theme === "dark"
-      ? {
-          "--_bg": "#111311",
-          "--_fg": "#F2F2F2",
-          "--_m": "#9A9E9A",
-          "--_l": "#B5BAB5",
-          "--_s": "#2E322E",
-          "--_a": "#1A1C1A",
-          "--_b": "#D4D8D4",
-          "--_c": "#60A5FA",
-        }
-      : {
-          "--_bg": "#FFFFFF",
-          "--_fg": "#0F172A",
-          "--_m": "#475569",
-          "--_l": "#334155",
-          "--_s": "#CBD5E1",
-          "--_a": "#F1F5F9",
-          "--_b": "#1E293B",
-          "--_c": "#2563EB",
-        };
+  const palette = PELE_THEME_VARS[theme];
+  const vars: Record<string, string> = {
+    "--_bg": palette.bg,
+    "--_fg": palette.fg,
+    "--_m": palette.muted,
+    "--_l": palette.line,
+    "--_s": palette.surface,
+    "--_a": palette.surfaceAlt,
+    "--_b": palette.border,
+    "--_c": palette.accent,
+  };
 
   const handFont = "'Excalifont', 'Virgil', 'Segoe Print', cursive, sans-serif";
   const monoFont = "ui-monospace, SFMono-Regular, Menlo, monospace";

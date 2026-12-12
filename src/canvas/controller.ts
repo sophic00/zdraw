@@ -4,13 +4,12 @@ import {
   distancePointToSegment,
   getArrowPathPoints,
   getElementBounds,
-  getSceneBounds,
   type HandleId,
   hitTestElement,
   hitTestSelectionHandles,
   type RectBounds,
 } from "../../shared/geometry";
-import { dedupeElementIds, extractMermaidFromClipboard, parseMermaidToShapes } from "../../shared/mermaid";
+import { extractMermaidFromClipboard } from "../../shared/mermaid";
 import {
   type ArrowElement,
   type CanvasElement,
@@ -19,6 +18,7 @@ import {
   type Point,
 } from "../../shared/schema";
 import type { Store, ToolId } from "../state";
+import { pasteMermaidToBoard } from "../ui/mermaid-actions";
 import type { CanvasRenderer } from "./renderer";
 
 type DragSession =
@@ -711,6 +711,24 @@ export class CanvasController {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (
+        mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "k" &&
+        this.store.state.mode === "owner"
+      ) {
+        e.preventDefault();
+        if (this.store.state.modal === "boards") {
+          this.store.setState({ modal: null });
+        } else {
+          this.store.setState({ modal: "boards", editingMermaidId: null });
+          void this.store.refreshBoards();
+        }
+        return;
+      }
+
       if (e.key === "Escape" && this.store.state.modal !== null) {
         this.store.setState({ modal: null, editingMermaidId: null });
         return;
@@ -731,7 +749,6 @@ export class CanvasController {
       }
 
       const st = this.store.state;
-      const mod = e.metaKey || e.ctrlKey;
 
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -761,7 +778,7 @@ export class CanvasController {
       }
 
       if (e.key === "Escape") {
-        this.store.setState({ selectedIds: new Set(), tool: "select", drawerOpen: false });
+        this.store.setState({ selectedIds: new Set(), tool: "select" });
         return;
       }
 
@@ -834,60 +851,10 @@ export class CanvasController {
       const rect = this.canvas.getBoundingClientRect();
       const viewCenterX = (rect.width / 2 - st.camera.x) / st.camera.zoom;
       const viewCenterY = (rect.height / 2 - st.camera.y) / st.camera.zoom;
-      const wasEmpty = st.board.elements.length === 0;
-
-      const parsed = parseMermaidToShapes(code, {
-        style: st.defaults.roughness > 0.1 ? "sketch" : "crisp",
+      pasteMermaidToBoard(this.store, this.renderer, code, {
+        x: viewCenterX,
+        y: viewCenterY,
       });
-
-      if (parsed.ok) {
-        const existingIds = new Set(st.board.elements.map((el) => el.id));
-        const remapped = dedupeElementIds(parsed.elements, existingIds);
-
-        const bounds = getSceneBounds(remapped);
-        const dx = bounds ? Math.round(viewCenterX - (bounds.x + bounds.width / 2)) : 0;
-        const dy = bounds ? Math.round(viewCenterY - (bounds.y + bounds.height / 2)) : 0;
-        const shifted = remapped.map((el) => ({
-          ...el,
-          x: el.x + dx,
-          y: el.y + dy,
-        }));
-
-        this.store.commitOps([{ op: "upsert", elements: shifted }], true);
-        this.store.setState({ selectedIds: new Set(shifted.map((el) => el.id)) });
-        this.store.showToast(
-          parsed.kind === "sequence" ? "Pasted Mermaid sequence diagram" : "Pasted Mermaid flowchart",
-          true,
-        );
-        if (wasEmpty) {
-          this.store.fitToContent();
-        }
-        return;
-      }
-
-      const rendered = this.renderer.renderMermaidSvg(code);
-      if ("error" in rendered) {
-        this.store.showToast(`Mermaid syntax error: ${rendered.error}`);
-        return;
-      }
-
-      const width = Math.max(240, Math.ceil(rendered.width) + 24);
-      const height = Math.max(160, Math.ceil(rendered.height) + 24);
-      const el = createElement({
-        type: "mermaid",
-        x: Math.round(viewCenterX - width / 2),
-        y: Math.round(viewCenterY - height / 2),
-        width,
-        height,
-        code,
-      });
-
-      this.store.commitOps([{ op: "upsert", elements: [el] }], true);
-      this.store.setState({ selectedIds: new Set([el.id]) });
-      this.store.showToast("Pasted Mermaid diagram", true);
-      if (wasEmpty) {
-        this.store.fitToContent();
-      }
     };
 
     this.canvas.addEventListener("pointerdown", onPointerDown);

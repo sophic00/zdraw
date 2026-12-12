@@ -19,6 +19,7 @@ import {
 import {
   getCanvasBg,
   getFrameDefaultFill,
+  getSurfaceBg,
   resolveFill,
   resolveLabelColor,
   resolveStroke,
@@ -275,7 +276,7 @@ function renderElementSvg(
       return `<g${opacityAttr} transform="translate(${el.x}, ${el.y})"><svg width="${el.width}" height="${el.height}" viewBox="-8 -8 ${rendered.width} ${rendered.height}">${rendered.svg.replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg></g>`;
     }
   }
-  const fallbackFill = theme === "dark" ? "#111311" : "#FFFFFF";
+  const fallbackFill = getSurfaceBg(theme);
   return `<g${opacityAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="8" fill="${fallbackFill}" stroke="${escapeXml(stroke)}" stroke-width="1.5" />${renderMultilineTextSvg("Mermaid Diagram", el.x + el.width / 2, el.y + el.height / 2, 14, "mono", stroke)}</g>`;
 }
 

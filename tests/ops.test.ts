@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOps } from "../shared/ops";
+import { applyOps, computeInverseOps } from "../shared/ops";
 import { createElement } from "../shared/schema";
 
 describe("applyOps", () => {
@@ -71,5 +71,30 @@ describe("applyOps", () => {
     expect(next.title).toBe("New Title");
     expect(next.background).toBe("grid");
     expect(next.elements).toHaveLength(0);
+  });
+
+  it("computeInverseOps restores arrows unbound by deleting connected shapes", () => {
+    const n1 = createElement({ id: "n1", type: "rectangle", x: 0, y: 0, width: 100, height: 60 });
+    const n2 = createElement({ id: "n2", type: "rectangle", x: 300, y: 0, width: 100, height: 60 });
+    const arr = createElement({
+      id: "arr1",
+      type: "arrow",
+      x: 50,
+      y: 30,
+      points: [
+        [0, 0],
+        [300, 0],
+      ],
+      startId: "n1",
+      endId: "n2",
+    });
+
+    const initial = { title: "Board", background: "dots" as const, elements: [n1, n2, arr] };
+    const ops = [{ op: "delete" as const, ids: ["n2"] }];
+    const inverse = computeInverseOps(initial.elements, ops);
+    const afterDelete = applyOps(initial, ops);
+    const afterUndo = applyOps(afterDelete, inverse);
+
+    expect(afterUndo.elements).toEqual(initial.elements);
   });
 });

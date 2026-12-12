@@ -1,8 +1,7 @@
-import { render as renderPele } from "pele";
 import { z } from "zod";
 import { getSceneBounds } from "../shared/geometry";
 import { layoutDiagram } from "../shared/layout";
-import { parseMermaidToShapes } from "../shared/mermaid";
+import { buildMermaidImportElements } from "../shared/mermaid";
 import {
   ArrowRoutingSchema,
   createElement,
@@ -362,50 +361,31 @@ const TOOLS: ToolDef[] = [
     schema: ImportMermaidArgs,
     async run(raw, store) {
       const args = ImportMermaidArgs.parse(raw);
-      let elements: CanvasElement[];
+      const existing = await store.getBoard(args.boardId);
+      if (!existing) throw new Error(`Board '${args.boardId}' not found`);
 
-      if (args.mode === "shapes") {
-        const parsed = parseMermaidToShapes(args.code, {
-          origin: { x: args.x, y: args.y },
-        });
-        if (!parsed.ok) {
-          throw new Error(parsed.error);
-        }
-        elements = parsed.elements;
-      } else {
-        let width = 480;
-        let height = 320;
-        try {
-          const rendered = renderPele(args.code);
-          width = Math.max(240, Math.ceil(rendered.width) + 24);
-          height = Math.max(160, Math.ceil(rendered.height) + 24);
-        } catch (err) {
-          throw new Error(
-            `Invalid Mermaid syntax: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-        elements = [
-          createElement({
-            type: "mermaid",
-            x: args.x,
-            y: args.y,
-            width,
-            height,
-            code: args.code,
-          }),
-        ];
+      const existingIds = args.replace
+        ? undefined
+        : new Set(existing.elements.map((e) => e.id));
+      const built = buildMermaidImportElements(args.code, {
+        mode: args.mode,
+        origin: { x: args.x, y: args.y },
+        existingIds,
+      });
+      if (!built.ok) {
+        throw new Error(built.error);
       }
 
       const op = args.replace
-        ? ({ op: "replace_all", elements } as const)
-        : ({ op: "upsert", elements } as const);
+        ? ({ op: "replace_all", elements: built.elements } as const)
+        : ({ op: "upsert", elements: built.elements } as const);
       const updated = await store.applyOps(args.boardId, [op], "agent");
       if (!updated) throw new Error(`Board '${args.boardId}' not found`);
       return {
         boardId: updated.id,
         version: updated.version,
         mode: args.mode,
-        elementIds: elements.map((e) => e.id),
+        elementIds: built.elements.map((e) => e.id),
       };
     },
   },

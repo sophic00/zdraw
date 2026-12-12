@@ -38,6 +38,16 @@ export type TextAlign = z.infer<typeof TextAlignSchema>;
 export const BackgroundStyleSchema = z.enum(["dots", "grid", "none"]);
 export type BackgroundStyle = z.infer<typeof BackgroundStyleSchema>;
 
+export const SKETCH_DEFAULTS = {
+  stroke: "#0F172A",
+  fill: "transparent",
+  fillStyle: "hachure" as FillStyle,
+  strokeWidth: 2,
+  roughness: 1.5,
+  frameRoughness: 1.0,
+  fontFamily: "hand" as FontFamily,
+} as const;
+
 export const PointTupleSchema = z.tuple([z.number().finite(), z.number().finite()]);
 export type Point = [number, number];
 
@@ -47,17 +57,17 @@ export const BaseElementFields = {
   y: z.number().finite(),
   width: z.number().finite().min(0),
   height: z.number().finite().min(0),
-  stroke: z.string().min(1).max(32).default("#0F172A"),
-  fill: z.string().min(1).max(32).default("transparent"),
-  fillStyle: FillStyleSchema.default("hachure"),
-  strokeWidth: z.number().finite().min(0.5).max(16).default(2),
-  roughness: z.number().finite().min(0).max(4).default(1.5),
+  stroke: z.string().min(1).max(32).default(SKETCH_DEFAULTS.stroke),
+  fill: z.string().min(1).max(32).default(SKETCH_DEFAULTS.fill),
+  fillStyle: FillStyleSchema.default(SKETCH_DEFAULTS.fillStyle),
+  strokeWidth: z.number().finite().min(0.5).max(16).default(SKETCH_DEFAULTS.strokeWidth),
+  roughness: z.number().finite().min(0).max(4).default(SKETCH_DEFAULTS.roughness),
   opacity: z.number().finite().min(0).max(1).default(1),
   zIndex: z.number().finite().default(0),
   seed: z.number().int().positive().default(1),
   label: z.string().max(4000).optional(),
   fontSize: z.number().finite().min(8).max(96).default(15),
-  fontFamily: FontFamilySchema.default("hand"),
+  fontFamily: FontFamilySchema.default(SKETCH_DEFAULTS.fontFamily),
 };
 
 export const RectangleElementSchema = z.object({
@@ -133,6 +143,32 @@ export type ArrowElement = z.infer<typeof ArrowElementSchema>;
 export type FreedrawElement = z.infer<typeof FreedrawElementSchema>;
 export type MermaidElement = z.infer<typeof MermaidElementSchema>;
 
+/**
+ * Upgrades pre-Excalidraw persisted element defaults (`sans` font, `1.2`/`1.15`
+ * roughness, `0` frame roughness) to current sketch defaults.
+ */
+export function migrateLegacyElementStyle(el: CanvasElement): {
+  element: CanvasElement;
+  changed: boolean;
+} {
+  let changed = false;
+  const next = { ...el };
+
+  if (next.fontFamily === "sans") {
+    next.fontFamily = SKETCH_DEFAULTS.fontFamily;
+    changed = true;
+  }
+  if (next.type === "frame" && next.roughness === 0) {
+    next.roughness = SKETCH_DEFAULTS.frameRoughness;
+    changed = true;
+  } else if (next.roughness === 1.2 || next.roughness === 1.15) {
+    next.roughness = SKETCH_DEFAULTS.roughness;
+    changed = true;
+  }
+
+  return { element: next, changed };
+}
+
 export const BoardMetaSchema = z.object({
   id: z.string().min(1).max(128),
   title: z.string().min(1).max(160),
@@ -207,16 +243,16 @@ export type PartialElementInput =
 export function createElement(input: PartialElementInput): CanvasElement {
   const id = input.id ?? newElementId(input.type.slice(0, 4));
   const fontSize = input.fontSize ?? 15;
-  const fontFamily = input.fontFamily ?? "hand";
+  const fontFamily = input.fontFamily ?? SKETCH_DEFAULTS.fontFamily;
   const base = {
     id,
     x: input.x ?? 0,
     y: input.y ?? 0,
-    stroke: input.stroke ?? "#0F172A",
-    fill: input.fill ?? "transparent",
-    fillStyle: input.fillStyle ?? "hachure",
-    strokeWidth: input.strokeWidth ?? 2,
-    roughness: input.roughness ?? 1.5,
+    stroke: input.stroke ?? SKETCH_DEFAULTS.stroke,
+    fill: input.fill ?? SKETCH_DEFAULTS.fill,
+    fillStyle: input.fillStyle ?? SKETCH_DEFAULTS.fillStyle,
+    strokeWidth: input.strokeWidth ?? SKETCH_DEFAULTS.strokeWidth,
+    roughness: input.roughness ?? SKETCH_DEFAULTS.roughness,
     opacity: input.opacity ?? 1,
     zIndex: input.zIndex ?? 0,
     seed: input.seed ?? seedFromId(id),
@@ -296,7 +332,7 @@ export function createElement(input: PartialElementInput): CanvasElement {
       fill: input.fill ?? "rgba(37, 99, 235, 0.04)",
       fillStyle: input.fillStyle ?? "solid",
       stroke: input.stroke ?? "#94A3B8",
-      roughness: input.roughness ?? 1.0,
+      roughness: input.roughness ?? SKETCH_DEFAULTS.frameRoughness,
       zIndex: input.zIndex ?? -10,
     });
   }

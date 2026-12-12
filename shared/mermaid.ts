@@ -1,11 +1,13 @@
-import { detectType } from "pele";
+import { detectType, render as renderPele } from "pele";
 import { type LayoutEdgeInput, type LayoutNodeInput, layoutDiagram } from "./layout";
 import {
   type CanvasElement,
   createElement,
   estimateTextDimensions,
+  type MermaidElement,
   newElementId,
   type Point,
+  SKETCH_DEFAULTS,
 } from "./schema";
 
 /**
@@ -146,7 +148,7 @@ function matchNextEdge(line: string): ParsedEdgeMatch | null {
  * Non-flowchart Mermaid diagrams (sequence, ER, gantt, etc.) return `{ ok: false }`
  * and should be rendered as a live `pele` Mermaid block instead.
  */
-export function parseMermaidFlowchart(
+function parseMermaidFlowchart(
   code: string,
   options?: { origin?: { x: number; y: number }; style?: "sketch" | "crisp" },
 ): MermaidParseResult {
@@ -494,9 +496,9 @@ export function parseMermaidSequence(
 
   const style = options?.style ?? "sketch";
   const origin = options?.origin ?? { x: 100, y: 100 };
-  const roughness = style === "crisp" ? 0 : 1.5;
-  const fontFamily = style === "crisp" ? "sans" : "hand";
-  const fillStyle = style === "crisp" ? "solid" : "hachure";
+  const roughness = style === "crisp" ? 0 : SKETCH_DEFAULTS.roughness;
+  const fontFamily = style === "crisp" ? "sans" : SKETCH_DEFAULTS.fontFamily;
+  const fillStyle = style === "crisp" ? "solid" : SKETCH_DEFAULTS.fillStyle;
 
   const boxSizes = participants.map((p) => {
     const { width: tw, height: th } = estimateTextDimensions(p.label, 16, fontFamily);
@@ -628,7 +630,7 @@ export function parseMermaidSequence(
         width: Math.max(140, Math.round(rightBound - leftBound)),
         height: Math.max(70, fh),
         label: frameLabel,
-        roughness: style === "crisp" ? 0 : 1.0,
+        roughness: style === "crisp" ? 0 : SKETCH_DEFAULTS.frameRoughness,
         fontFamily,
         zIndex: -10,
       }),
@@ -859,4 +861,64 @@ export function parseMermaidToShapes(
     error:
       "Only Mermaid flowcharts and sequence diagrams can be converted to individual shapes. Insert as a Mermaid block to render other diagram types via Pele.",
   };
+}
+
+export type MermaidImportResult =
+  | { ok: true; mode: "shapes"; kind: "flowchart" | "sequence"; elements: CanvasElement[] }
+  | { ok: true; mode: "block"; elements: [MermaidElement] }
+  | { ok: false; error: string };
+
+/**
+ * Single authoritative pipeline for importing Mermaid diagrams onto a board
+ * (used by MCP, REST API, and UI), validating Pele syntax and deduplicating IDs.
+ */
+export function buildMermaidImportElements(
+  code: string,
+  options: {
+    mode: "shapes" | "block";
+    origin?: { x: number; y: number };
+    style?: "sketch" | "crisp";
+    existingIds?: ReadonlySet<string>;
+  },
+): MermaidImportResult {
+  if (options.mode === "shapes") {
+    const parsed = parseMermaidToShapes(code, {
+      origin: options.origin,
+      style: options.style,
+    });
+    if (!parsed.ok) return parsed;
+    const elements =
+      options.existingIds && options.existingIds.size > 0
+        ? dedupeElementIds(parsed.elements, options.existingIds)
+        : parsed.elements;
+    return { ok: true, mode: "shapes", kind: parsed.kind, elements };
+  }
+
+  let width = 480;
+  let height = 320;
+  try {
+    const rendered = renderPele(code);
+    width = Math.max(240, Math.ceil(rendered.width) + 24);
+    height = Math.max(160, Math.ceil(rendered.height) + 24);
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Invalid Mermaid syntax: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  let block = createElement({
+    type: "mermaid",
+    x: options.origin?.x ?? 100,
+    y: options.origin?.y ?? 100,
+    width,
+    height,
+    code,
+  }) as MermaidElement;
+
+  if (options.existingIds && options.existingIds.has(block.id)) {
+    block = dedupeElementIds([block], options.existingIds)[0] as MermaidElement;
+  }
+
+  return { ok: true, mode: "block", elements: [block] };
 }

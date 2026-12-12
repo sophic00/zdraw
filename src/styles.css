@@ -555,7 +555,7 @@ textarea:focus-visible {
   line-height: 1.5;
 }
 
-/* Slide-over boards drawer */
+/* Backdrop & Ctrl+K board picker */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -566,69 +566,121 @@ textarea:focus-visible {
   justify-content: center;
 }
 
-.drawer {
-  position: fixed;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: min(320px, 90vw);
+.picker-backdrop {
+  align-items: flex-start;
+  padding-top: min(14vh, 108px);
+}
+
+.picker-modal {
+  width: min(520px, calc(100vw - 24px));
   background: var(--surface);
-  border-right: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 14px;
   box-shadow: var(--shadow-island);
   display: flex;
   flex-direction: column;
-  z-index: 51;
+  overflow: hidden;
+  z-index: 55;
 }
 
-.drawer-header {
+.picker-search {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border);
+  color: var(--muted);
 }
 
-.drawer-header h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+.picker-search svg {
+  flex-shrink: 0;
 }
 
-.drawer-list {
+.picker-input {
   flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  outline: none;
+}
+
+.picker-input::placeholder {
+  color: var(--muted);
+}
+
+.picker-input:focus-visible {
+  outline: none;
+}
+
+.picker-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-paper);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.picker-list {
+  max-height: min(52vh, 380px);
   overflow-y: auto;
-  padding: 10px;
+  padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
-.board-item {
+.picker-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   padding: 9px 10px;
   border-radius: 9px;
   border: 1px solid transparent;
   cursor: pointer;
 }
 
-.board-item:hover {
+.picker-item:hover,
+.picker-item.selected {
   background: var(--surface-hover);
 }
 
-.board-item.active {
-  background: var(--accent-soft);
-  border-color: rgba(37, 99, 235, 0.25);
+.picker-item.selected {
+  border-color: var(--border-strong);
 }
 
-.board-item-info {
+.picker-item.current.selected {
+  background: var(--accent-soft);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.picker-item-main {
   min-width: 0;
   flex: 1;
 }
 
-.board-item-title {
+.picker-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.picker-item-title-row svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.picker-item-title {
   font-size: 13.5px;
   font-weight: 600;
   overflow: hidden;
@@ -636,10 +688,64 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
-.board-item-meta {
+.picker-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.picker-item-meta {
   font-size: 11.5px;
   color: var(--muted);
   margin-top: 2px;
+  padding-left: 26px;
+}
+
+.picker-delete {
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.picker-item:hover .picker-delete,
+.picker-item.selected .picker-delete,
+.picker-delete:focus-visible {
+  opacity: 1;
+}
+
+.picker-create {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 9px 9px;
+  padding-top: 10px;
+}
+
+.picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-paper);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.picker-hints {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.picker-hints > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* Modals */
@@ -863,6 +969,14 @@ textarea:focus-visible {
 
   .mermaid-split {
     grid-template-columns: 1fr;
+  }
+
+  .picker-backdrop {
+    padding-top: 16px;
+  }
+
+  .picker-hints {
+    gap: 8px;
   }
 }
 

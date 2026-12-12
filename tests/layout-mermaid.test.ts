@@ -3,12 +3,11 @@ import { boundsIntersect, getElementBounds } from "../shared/geometry";
 import { layoutDiagram } from "../shared/layout";
 import {
   extractMermaidFromClipboard,
-  parseMermaidFlowchart,
   parseMermaidSequence,
   parseMermaidToShapes,
 } from "../shared/mermaid";
 
-describe("layoutDiagram & parseMermaidFlowchart", () => {
+describe("layoutDiagram & parseMermaidToShapes", () => {
   it("lays out DAG with group frames and non-overlapping nodes, handling cycles safely", () => {
     const elements = layoutDiagram({
       direction: "LR",
@@ -54,10 +53,11 @@ describe("layoutDiagram & parseMermaidFlowchart", () => {
         Client((User)) --> API
         Auth -- Yes --> Store[(Durable Object)]
     `;
-    const res = parseMermaidFlowchart(mermaid);
+    const res = parseMermaidToShapes(mermaid);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
+    expect(res.kind).toBe("flowchart");
     expect(res.direction).toBe("LR");
     expect(res.elements.some((e) => e.type === "frame" && e.label === "Backend")).toBe(true);
     expect(res.elements.some((e) => e.type === "diamond" && e.label === "Valid Token?")).toBe(true);
@@ -65,8 +65,8 @@ describe("layoutDiagram & parseMermaidFlowchart", () => {
     expect(res.elements.some((e) => e.type === "arrow" && e.label === "Yes")).toBe(true);
   });
 
-  it("rejects non-flowchart diagrams for shape conversion cleanly", () => {
-    const res = parseMermaidFlowchart(`sequenceDiagram\n  Alice->>Bob: Hello`);
+  it("rejects ER diagrams for shape conversion cleanly", () => {
+    const res = parseMermaidToShapes(`erDiagram\n  USER ||--o{ BOARD : owns`);
     expect(res.ok).toBe(false);
   });
 

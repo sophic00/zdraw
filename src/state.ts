@@ -1,11 +1,12 @@
 import { getSceneBounds } from "../shared/geometry";
-import { applyOps, type BoardOp } from "../shared/ops";
+import { applyOps, computeInverseOps, type BoardOp } from "../shared/ops";
 import {
   type BoardSnapshot,
   type BoardSummary,
   type CanvasElement,
   type FillStyle,
   type FontFamily,
+  SKETCH_DEFAULTS,
 } from "../shared/schema";
 import { api, BoardSocket } from "./api";
 
@@ -56,8 +57,7 @@ export interface AppState {
   redoStack: UndoEntry[];
   theme: "light" | "dark";
   wsStatus: "connecting" | "live" | "reconnecting" | "offline";
-  drawerOpen: boolean;
-  modal: null | "mermaid" | "agent" | "share";
+  modal: null | "mermaid" | "agent" | "share" | "boards";
   editingMermaidId: string | null;
   toast: { text: string; accent?: boolean } | null;
   error: string | null;
@@ -67,39 +67,6 @@ function getInitialTheme(): "light" | "dark" {
   const saved = localStorage.getItem("zdraw_theme");
   if (saved === "light" || saved === "dark") return saved;
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-function computeInverseOps(before: readonly CanvasElement[], ops: readonly BoardOp[]): BoardOp[] {
-  const beforeMap = new Map(before.map((el) => [el.id, el]));
-  const inverse: BoardOp[] = [];
-
-  for (let i = ops.length - 1; i >= 0; i--) {
-    const op = ops[i]!;
-    if (op.op === "replace_all") {
-      inverse.push({ op: "replace_all", elements: [...before] });
-    } else if (op.op === "upsert") {
-      const toRestore: CanvasElement[] = [];
-      const toDelete: string[] = [];
-      for (const el of op.elements) {
-        const prev = beforeMap.get(el.id);
-        if (prev) toRestore.push(prev);
-        else toDelete.push(el.id);
-      }
-      if (toRestore.length > 0) inverse.push({ op: "upsert", elements: toRestore });
-      if (toDelete.length > 0) inverse.push({ op: "delete", ids: toDelete });
-    } else if (op.op === "patch") {
-      const prev = beforeMap.get(op.id);
-      if (prev) inverse.push({ op: "upsert", elements: [prev] });
-    } else if (op.op === "delete") {
-      const restored: CanvasElement[] = [];
-      for (const id of op.ids) {
-        const prev = beforeMap.get(id);
-        if (prev) restored.push(prev);
-      }
-      if (restored.length > 0) inverse.push({ op: "upsert", elements: restored });
-    }
-  }
-  return inverse;
 }
 
 export class Store {
@@ -119,19 +86,18 @@ export class Store {
     camera: { x: 0, y: 0, zoom: 1 },
     tool: "select",
     defaults: {
-      stroke: "#0F172A",
-      fill: "transparent",
-      fillStyle: "hachure",
-      strokeWidth: 2,
-      roughness: 1.5,
-      fontFamily: "hand",
+      stroke: SKETCH_DEFAULTS.stroke,
+      fill: SKETCH_DEFAULTS.fill,
+      fillStyle: SKETCH_DEFAULTS.fillStyle,
+      strokeWidth: SKETCH_DEFAULTS.strokeWidth,
+      roughness: SKETCH_DEFAULTS.roughness,
+      fontFamily: SKETCH_DEFAULTS.fontFamily,
     },
     selectedIds: new Set(),
     undoStack: [],
     redoStack: [],
     theme: getInitialTheme(),
     wsStatus: "offline",
-    drawerOpen: false,
     modal: null,
     editingMermaidId: null,
     toast: null,
@@ -255,14 +221,16 @@ export class Store {
 
   async refreshBoards(): Promise<void> {
     const { boards } = await api.listBoards();
-    this.setState({ boards });
+    if (JSON.stringify(boards) !== JSON.stringify(this.state.boards)) {
+      this.setState({ boards });
+    }
   }
 
   async createBoard(title = "Untitled Board"): Promise<void> {
     const { board } = await api.createBoard(title);
     await this.refreshBoards();
     await this.openBoard(board.id, board);
-    this.setState({ drawerOpen: false });
+    this.setState({ modal: null });
   }
 
   async deleteBoard(boardId: string): Promise<void> {

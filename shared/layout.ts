@@ -3,6 +3,7 @@ import {
   type CanvasElement,
   createElement,
   estimateTextDimensions,
+  SKETCH_DEFAULTS,
 } from "./schema";
 
 export interface LayoutNodeInput {
@@ -67,9 +68,9 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
 
   if (nodes.length === 0) return [];
 
-  const roughness = style === "crisp" ? 0 : 1.5;
-  const fontFamily = style === "crisp" ? "sans" : "hand";
-  const fillStyle = style === "crisp" ? "solid" : "hachure";
+  const roughness = style === "crisp" ? 0 : SKETCH_DEFAULTS.roughness;
+  const fontFamily = style === "crisp" ? "sans" : SKETCH_DEFAULTS.fontFamily;
+  const fillStyle = style === "crisp" ? "solid" : SKETCH_DEFAULTS.fillStyle;
   const nodeMap = new Map<string, LayoutNodeInput>();
   for (const n of nodes) {
     nodeMap.set(n.id, n);
@@ -283,7 +284,7 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
         width: Math.round(maxX - minX + padX * 2),
         height: Math.round(maxY - minY + padTop + padBottom),
         label: groupName,
-        roughness: style === "crisp" ? 0 : 1.0,
+        roughness: style === "crisp" ? 0 : SKETCH_DEFAULTS.frameRoughness,
         fontFamily,
         zIndex: -10,
       }),

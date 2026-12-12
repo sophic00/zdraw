@@ -1,0 +1,280 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, type BoardSnapshot, type BoardSummary } from "../shared/schema";
+import { api } from "../src/api";
+import { Store } from "../src/state";
+import { mountApp } from "../src/ui/app-shell";
+import { resetBoardPickerSession } from "../src/ui/board-picker";
+import { renderModal } from "../src/ui/modals";
+
+function makeBoard(overrides: Partial<BoardSnapshot> = {}): BoardSnapshot {
+  return {
+    id: "brd_1",
+    title: "Architecture",
+    background: "dots",
+    shareToken: null,
+    elements: [],
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 2000,
+    ...overrides,
+  };
+}
+
+function makeSummary(b: BoardSnapshot): BoardSummary {
+  return {
+    id: b.id,
+    title: b.title,
+    shareToken: b.shareToken,
+    elementCount: b.elements.length,
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt,
+  };
+}
+
+function createOwnerStore(boards: BoardSnapshot[]): Store {
+  const store = new Store();
+  const current = boards[0] ?? makeBoard();
+  store.setState({
+    authChecked: true,
+    authConfigured: true,
+    authenticated: true,
+    mode: "owner",
+    boards: boards.map(makeSummary),
+    board: current,
+  });
+  return store;
+}
+
+describe("UI contracts (happy-dom)", () => {
+  beforeEach(() => {
+    resetBoardPickerSession();
+    document.body.innerHTML = "";
+    vi.spyOn(api, "applyOps").mockResolvedValue({
+      board: makeBoard({ version: 2, updatedAt: 3000 }),
+    });
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetBoardPickerSession();
+    document.body.innerHTML = "";
+  });
+
+  it("enables 'Convert to editable shapes' in Edit Mermaid Block for sequence and flowchart diagrams and supports undo", () => {
+    for (const code of [
+      "sequenceDiagram\n  Agent->>Worker: POST /mcp\n  Worker-->>Browser: Push",
+      "flowchart LR\n  A[Client] --> B[Worker]",
+    ]) {
+      const mermaidEl = createElement({
+        id: "m_1",
+        type: "mermaid",
+        x: 120,
+        y: 80,
+        width: 400,
+        height: 200,
+        code,
+      });
+      const store = createOwnerStore([makeBoard({ elements: [mermaidEl] })]);
+      store.setState({ modal: "mermaid", editingMermaidId: mermaidEl.id });
+
+      const modalEl = renderModal(store);
+      expect(modalEl).not.toBeNull();
+      const buttons = Array.from(modalEl!.querySelectorAll("button"));
+      const convertBtn = buttons.find((b) => b.textContent === "Convert to editable shapes") as
+        | HTMLButtonElement
+        | undefined;
+      expect(convertBtn).toBeDefined();
+      expect(convertBtn!.disabled).toBe(false);
+
+      convertBtn!.click();
+
+      expect(store.state.modal).toBeNull();
+      expect(store.state.editingMermaidId).toBeNull();
+      expect(store.state.toast?.text).toBe("Converted to editable shapes");
+      const elementsAfter = store.state.board!.elements;
+      expect(elementsAfter.some((el) => el.id === mermaidEl.id)).toBe(false);
+      expect(elementsAfter.length).toBeGreaterThan(1);
+      expect(store.state.selectedIds.size).toBe(elementsAfter.length);
+
+      store.undo();
+      expect(store.state.board!.elements).toHaveLength(1);
+      expect(store.state.board!.elements[0]!.id).toBe(mermaidEl.id);
+    }
+  });
+
+  it("toggles 'Convert to editable shapes' dynamically on edit and disables it for ER diagrams", () => {
+    const erEl = createElement({
+      id: "m_er",
+      type: "mermaid",
+      x: 50,
+      y: 50,
+      width: 300,
+      height: 200,
+      code: "erDiagram\n  USER ||--o{ BOARD : owns",
+    });
+    const store = createOwnerStore([makeBoard({ elements: [erEl] })]);
+    store.setState({ modal: "mermaid", editingMermaidId: erEl.id });
+
+    const modalEl = renderModal(store)!;
+    const textarea = modalEl.querySelector("textarea") as HTMLTextAreaElement;
+    const buttons = Array.from(modalEl.querySelectorAll("button"));
+    const convertBtn = buttons.find((b) => b.textContent === "Convert to editable shapes")!;
+    const saveBtn = buttons.find((b) => b.textContent === "Save Mermaid block")!;
+
+    expect(convertBtn.disabled).toBe(true);
+    expect(saveBtn.disabled).toBe(false);
+
+    // Edit diagram to a flowchart -> Convert should become enabled and convert edited code
+    textarea.value = "flowchart LR\n  Alpha[Alpha Node] --> Beta[Beta Node]";
+    textarea.dispatchEvent(new Event("input"));
+    expect(convertBtn.disabled).toBe(false);
+
+    convertBtn.click();
+    const labels = store.state.board!.elements.map((e) => e.label).filter(Boolean);
+    expect(labels).toContain("Alpha Node");
+    expect(labels).toContain("Beta Node");
+    expect(store.state.board!.elements.some((e) => e.id === erEl.id)).toBe(false);
+  });
+
+  it("pre-selects the second board in Ctrl+K picker, filters, creates from query, and preserves query across re-renders", async () => {
+    const b1 = makeBoard({ id: "brd_1", title: "Alpha Board", updatedAt: 3000 });
+    const b2 = makeBoard({ id: "brd_2", title: "Beta Board", updatedAt: 2000 });
+    const b3 = makeBoard({ id: "brd_3", title: "Gamma Notes", updatedAt: 1000 });
+    const store = createOwnerStore([b1, b2, b3]);
+
+    const getBoardSpy = vi.spyOn(api, "getBoard").mockResolvedValue({ board: b2 });
+    const createBoardSpy = vi.spyOn(api, "createBoard").mockImplementation(async (title) => ({
+      board: makeBoard({ id: "brd_new", title, updatedAt: 4000 }),
+    }));
+    const listBoardsSpy = vi.spyOn(api, "listBoards").mockResolvedValue({
+      boards: [b1, b2, b3].map(makeSummary),
+    });
+
+    // refreshBoards should not notify subscribers when boards are unchanged
+    let emissions = 0;
+    const unsub = store.subscribe(() => {
+      emissions++;
+    });
+    await store.refreshBoards();
+    expect(listBoardsSpy).toHaveBeenCalledTimes(1);
+    expect(emissions).toBe(0);
+    unsub();
+
+    // Opening picker with multiple boards pre-selects index 1 (b2)
+    store.setState({ modal: "boards" });
+    let picker = renderModal(store)!;
+    let options = Array.from(picker.querySelectorAll<HTMLElement>("[role='option']"));
+    expect(options[1]!.getAttribute("aria-selected")).toBe("true");
+
+    // Typing preserves query across re-renders of renderModal while modal stays open
+    const input = picker.querySelector(".picker-input") as HTMLInputElement;
+    input.value = "gam";
+    input.dispatchEvent(new Event("input"));
+
+    picker = renderModal(store)!;
+    const rerenderedInput = picker.querySelector(".picker-input") as HTMLInputElement;
+    expect(rerenderedInput.value).toBe("gam");
+    options = Array.from(picker.querySelectorAll<HTMLElement>("[role='option']"));
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("Gamma Notes"),
+      expect.stringContaining('Create "gam"'),
+    ]);
+
+    // Typing a non-matching query highlights Create "<name>" and Enter creates the board
+    rerenderedInput.value = "Roadmap 2027";
+    rerenderedInput.dispatchEvent(new Event("input"));
+    rerenderedInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await Promise.resolve();
+    expect(createBoardSpy).toHaveBeenCalledWith("Roadmap 2027");
+
+    // Reopening after closing resets query and lets Enter switch to pre-selected b2
+    store.setState({ modal: null });
+    renderModal(store); // triggers session reset
+    store.setState({ modal: "boards", board: b1, boards: [b1, b2, b3].map(makeSummary) });
+    const reopened = renderModal(store)!;
+    const reopenedInput = reopened.querySelector(".picker-input") as HTMLInputElement;
+    expect(reopenedInput.value).toBe("");
+    reopenedInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await Promise.resolve();
+    expect(getBoardSpy).toHaveBeenCalledWith("brd_2");
+    expect(store.state.modal).toBeNull();
+  });
+
+  it("omits the Boards button from top-bar and handles Ctrl+K / Ctrl+Shift+K / Escape shortcuts even from title input", () => {
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [] });
+    // Suppress real canvas rendering in happy-dom
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const store = createOwnerStore([makeBoard({ id: "brd_1", title: "My Board" })]);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    mountApp(root, store);
+
+    const topBarButtons = Array.from(root.querySelectorAll(".top-bar button")).map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(topBarButtons).not.toContain("Boards");
+
+    const titleInput = root.querySelector(".title-input") as HTMLInputElement;
+    expect(titleInput).not.toBeNull();
+    titleInput.focus();
+    expect(document.activeElement).toBe(titleInput);
+
+    // Ctrl+Shift+K should NOT open the board picker
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(store.state.modal).toBeNull();
+
+    // Ctrl+K opens the picker even while titleInput is focused
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    expect(store.state.modal).toBe("boards");
+    expect(root.querySelector(".picker-modal")).not.toBeNull();
+
+    // Ctrl+K again toggles it closed
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    expect(store.state.modal).toBeNull();
+
+    // Re-open with Ctrl+K and close with Escape
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    expect(store.state.modal).toBe("boards");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(store.state.modal).toBeNull();
+
+    // Clean up controller event listeners
+    store.setState({ authenticated: false });
+  });
+
+  it("preserves open Mermaid modal draft textarea across unrelated HUD/store updates", () => {
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const store = createOwnerStore([makeBoard({ id: "brd_1", title: "My Board" })]);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    mountApp(root, store);
+
+    store.setState({ modal: "mermaid", editingMermaidId: null });
+    const textarea = root.querySelector(".modal textarea") as HTMLTextAreaElement | null;
+    expect(textarea).not.toBeNull();
+
+    const draft = "flowchart LR\n  DraftNode[My Unsaved Draft] --> Next[Target]";
+    textarea!.value = draft;
+    textarea!.dispatchEvent(new Event("input"));
+
+    // Simulate live sync status / agent toast while modal is open
+    store.setState({ wsStatus: "reconnecting" });
+    store.showToast("Agent updated the board", true);
+
+    const currentTextarea = root.querySelector(".modal textarea") as HTMLTextAreaElement | null;
+    expect(currentTextarea).toBe(textarea);
+    expect(currentTextarea?.value).toBe(draft);
+
+    store.setState({ authenticated: false });
+  });
+});

@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "allowImportingTsExtensions": false
   },
-  "include": ["shared", "src", "worker", "tests", "vite.config.ts"]
+  "include": ["shared", "src", "worker", "tests", "fuzz", "vite.config.ts"]
 }

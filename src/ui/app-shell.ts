@@ -1,13 +1,20 @@
-import { dedupeElementIds, parseMermaidToShapes } from "../../shared/mermaid";
-import { FILL_PALETTE, INK_PALETTE, type CanvasElement, type FillStyle, type FontFamily } from "../../shared/schema";
+import { parseMermaidToShapes } from "../../shared/mermaid";
+import {
+  FILL_PALETTE,
+  INK_PALETTE,
+  SKETCH_DEFAULTS,
+  type CanvasElement,
+  type FillStyle,
+  type FontFamily,
+} from "../../shared/schema";
 import { CanvasController } from "../canvas/controller";
 import { CanvasRenderer } from "../canvas/renderer";
 import { api } from "../api";
 import type { Store, ToolId } from "../state";
-import { renderBoardsDrawer } from "./boards-drawer";
 import { clear, h } from "./dom";
 import { exportJson, exportPng, exportSvg } from "./export";
 import { icons } from "./icons";
+import { convertMermaidToShapes } from "./mermaid-actions";
 import { renderModal } from "./modals";
 
 const TOOLS: Array<{ id: ToolId; title: string; key: string; icon: () => SVGSVGElement }> = [
@@ -98,16 +105,23 @@ export function mountApp(root: HTMLElement, store: Store): void {
     const titleInput = h("input", {
       className: "title-input",
       type: "text",
+      maxlength: "160",
       value: board?.title ?? "Untitled Board",
       disabled: !isOwner,
       "aria-label": "Board title",
     }) as HTMLInputElement;
     titleInput.value = board?.title ?? "Untitled Board";
     titleInput.addEventListener("change", () => {
-      const next = titleInput.value.trim();
+      const next = titleInput.value.trim().slice(0, 160);
       if (!next || !board) return;
+      titleInput.value = next;
       store.commitOps([{ op: "set_meta", title: next }], false);
-      void api.patchBoard(board.id, { title: next }).then(() => store.refreshBoards());
+      void api
+        .patchBoard(board.id, { title: next })
+        .then(() => store.refreshBoards())
+        .catch((err) => {
+          store.showToast(err instanceof Error ? err.message : "Failed to rename board");
+        });
     });
 
     const syncLabel =
@@ -120,17 +134,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
     const topLeft = h(
       "div",
       { className: "island pill" },
-      isOwner &&
-        h(
-          "button",
-          {
-            className: "btn",
-            onClick: () => store.setState({ drawerOpen: true }),
-          },
-          icons.boards(),
-          h("span", { className: "btn-label-hide-sm" }, "Boards"),
-        ),
-      isOwner && h("div", { className: "divider-v" }),
       titleInput,
       h(
         "div",
@@ -361,7 +364,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
             title: "Toggle hand-drawn sketch vs crisp geometry",
             onClick: () =>
               store.setState({
-                defaults: { ...st.defaults, roughness: isSketch ? 0 : 1.5 },
+                defaults: { ...st.defaults, roughness: isSketch ? 0 : SKETCH_DEFAULTS.roughness },
               }),
           },
           isSketch ? "Sketch" : "Crisp",
@@ -402,9 +405,6 @@ export function mountApp(root: HTMLElement, store: Store): void {
         h("div", { className: `toast${st.toast.accent ? " accent" : ""}` }, st.toast.text),
       );
     }
-
-    const drawer = renderBoardsDrawer(store);
-    if (drawer) hudRoot.appendChild(drawer);
 
     const modal = renderModal(store);
     if (modal) hudRoot.appendChild(modal);
@@ -454,25 +454,7 @@ function renderInspector(
             {
               className: "btn",
               style: "width:100%;border:1px solid var(--border);",
-              onClick: () => {
-                const parsed = parseMermaidToShapes(singleMermaid.code, {
-                  origin: { x: Math.round(singleMermaid.x), y: Math.round(singleMermaid.y) },
-                  style: store.state.defaults.roughness > 0.1 ? "sketch" : "crisp",
-                });
-                if (!parsed.ok) return;
-                const existingIds = new Set(
-                  (store.state.board?.elements ?? [])
-                    .filter((el) => el.id !== singleMermaid.id)
-                    .map((el) => el.id),
-                );
-                const converted = dedupeElementIds(parsed.elements, existingIds);
-                store.commitOps([
-                  { op: "delete", ids: [singleMermaid.id] },
-                  { op: "upsert", elements: converted },
-                ]);
-                store.setState({ selectedIds: new Set(converted.map((el) => el.id)) });
-                store.showToast("Converted to editable shapes", true);
-              },
+              onClick: () => convertMermaidToShapes(store, singleMermaid.code, singleMermaid),
             },
             "Convert to editable shapes",
           ),
@@ -577,7 +559,7 @@ function renderInspector(
             "button",
             {
               className: `seg-btn${first.roughness > 0.1 ? " active" : ""}`,
-              onClick: () => patchAll({ roughness: 1.5 }),
+              onClick: () => patchAll({ roughness: SKETCH_DEFAULTS.roughness }),
             },
             "Sketch",
           ),
