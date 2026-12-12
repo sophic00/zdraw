@@ -1,5 +1,5 @@
 import { render as renderPele } from "pele";
-import { parseMermaidFlowchart } from "../../shared/mermaid";
+import { parseMermaidToShapes } from "../../shared/mermaid";
 import { createElement, seedFromId } from "../../shared/schema";
 import { api } from "../api";
 import { sketchifyMermaidSvg } from "../canvas/rough-svg";
@@ -106,17 +106,19 @@ function renderMermaidModal(store: Store): HTMLElement {
       );
     }
 
-    const flow = parseMermaidFlowchart(code);
-    shapesBtn.disabled = !flow.ok || Boolean(editingEl);
+    const shapesResult = parseMermaidToShapes(code);
+    shapesBtn.disabled = !shapesResult.ok || Boolean(editingEl);
     blockBtn.disabled = !peleOk;
     if (editingEl) {
       hintBox.textContent = "Editing existing Mermaid block (rendered synchronously by Pele).";
-    } else if (flow.ok) {
+    } else if (shapesResult.ok) {
       hintBox.textContent =
-        "Flowchart detected: insert as a live Pele block or convert into editable shapes.";
+        shapesResult.kind === "sequence"
+          ? "Sequence diagram detected: convert into editable boxes, lifelines & arrows, or insert as a live Pele block."
+          : "Flowchart detected: convert into editable shapes or insert as a live Pele block.";
     } else {
       hintBox.textContent =
-        "Non-flowchart diagram: insert as a live Pele block (sequence, ER, gantt, state, etc.).";
+        "Non-flowchart/sequence diagram: insert as a live Pele block (ER, gantt, state, etc.).";
     }
   }
 
@@ -155,7 +157,7 @@ function renderMermaidModal(store: Store): HTMLElement {
     const cam = st.camera;
     const ox = (window.innerWidth / 2 - cam.x) / cam.zoom - 240;
     const oy = (window.innerHeight / 2 - cam.y) / cam.zoom - 120;
-    const parsed = parseMermaidFlowchart(code, {
+    const parsed = parseMermaidToShapes(code, {
       origin: { x: Math.round(ox), y: Math.round(oy) },
       style: st.defaults.roughness > 0.1 ? "sketch" : "crisp",
     });

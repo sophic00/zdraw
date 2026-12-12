@@ -1,3 +1,4 @@
+import { dedupeElementIds, parseMermaidToShapes } from "../../shared/mermaid";
 import { FILL_PALETTE, INK_PALETTE, type CanvasElement, type FillStyle, type FontFamily } from "../../shared/schema";
 import { CanvasController } from "../canvas/controller";
 import { CanvasRenderer } from "../canvas/renderer";
@@ -425,149 +426,200 @@ function renderInspector(
   };
 
   const hasArrow = selected.some((s) => s.type === "arrow");
+  const allMermaid = selected.every((s) => s.type === "mermaid");
+  const singleMermaid = selected.length === 1 && first.type === "mermaid" ? first : null;
+  const canConvertMermaid = singleMermaid ? parseMermaidToShapes(singleMermaid.code).ok : false;
 
   return h(
     "aside",
     { className: "island inspector", "aria-label": "Element style" },
-    h(
-      "div",
-      { className: "insp-section" },
-      h("span", { className: "insp-label" }, "Stroke"),
+    singleMermaid &&
       h(
         "div",
-        { className: "swatch-row" },
-        ...INK_PALETTE.map((c) =>
-          h("button", {
-            className: `swatch${first.stroke === c.value ? " active" : ""}`,
-            style: `background:${c.value};`,
-            title: c.name,
-            "aria-label": `Stroke ${c.name}`,
-            onClick: () => {
-              store.setState({ defaults: { ...store.state.defaults, stroke: c.value } });
-              patchAll({ stroke: c.value });
-            },
-          }),
-        ),
-      ),
-    ),
-    h(
-      "div",
-      { className: "insp-section" },
-      h("span", { className: "insp-label" }, "Fill"),
-      h(
-        "div",
-        { className: "swatch-row" },
-        ...FILL_PALETTE.map((c) =>
-          h("button", {
-            className: `swatch${c.value === "transparent" ? " swatch-transparent" : ""}${first.fill === c.value ? " active" : ""}`,
-            style: c.value === "transparent" ? "" : `background:${c.value};`,
-            title: c.name,
-            "aria-label": `Fill ${c.name}`,
-            onClick: () => {
-              store.setState({ defaults: { ...store.state.defaults, fill: c.value } });
-              patchAll({ fill: c.value });
-            },
-          }),
-        ),
-      ),
-      h(
-        "div",
-        { className: "seg-group" },
-        ...(
-          [
-            { label: "Hatch", value: "hachure" },
-            { label: "Cross", value: "cross-hatch" },
-            { label: "Solid", value: "solid" },
-          ] as Array<{ label: string; value: FillStyle }>
-        ).map((opt) =>
-          h(
-            "button",
-            {
-              className: `seg-btn${(first.fillStyle ?? "hachure") === opt.value ? " active" : ""}`,
-              onClick: () => {
-                store.setState({ defaults: { ...store.state.defaults, fillStyle: opt.value } });
-                patchAll({ fillStyle: opt.value });
-              },
-            },
-            opt.label,
-          ),
-        ),
-      ),
-    ),
-    h(
-      "div",
-      { className: "insp-section" },
-      h("span", { className: "insp-label" }, "Stroke width & feel"),
-      h(
-        "div",
-        { className: "seg-group" },
-        ...[
-          { label: "S", w: 1.5 },
-          { label: "M", w: 2 },
-          { label: "L", w: 3.5 },
-        ].map((opt) =>
-          h(
-            "button",
-            {
-              className: `seg-btn${first.strokeWidth === opt.w ? " active" : ""}`,
-              onClick: () => {
-                store.setState({ defaults: { ...store.state.defaults, strokeWidth: opt.w } });
-                patchAll({ strokeWidth: opt.w });
-              },
-            },
-            opt.label,
-          ),
-        ),
-      ),
-      h(
-        "div",
-        { className: "seg-group" },
+        { className: "insp-section" },
+        h("span", { className: "insp-label" }, "Mermaid diagram"),
         h(
           "button",
           {
-            className: `seg-btn${first.roughness > 0.1 ? " active" : ""}`,
-            onClick: () => patchAll({ roughness: 1.5 }),
+            className: "btn btn-primary",
+            style: "width:100%;",
+            onClick: () => store.setState({ modal: "mermaid", editingMermaidId: singleMermaid.id }),
           },
-          "Sketch",
+          icons.mermaid(),
+          "Edit Mermaid code",
         ),
-        h(
-          "button",
-          {
-            className: `seg-btn${first.roughness <= 0.1 ? " active" : ""}`,
-            onClick: () => patchAll({ roughness: 0 }),
-          },
-          "Crisp",
-        ),
-      ),
-    ),
-    h(
-      "div",
-      { className: "insp-section" },
-      h("span", { className: "insp-label" }, "Font"),
-      h(
-        "div",
-        { className: "seg-group" },
-        ...(
-          [
-            { label: "Hand", value: "hand" },
-            { label: "Sans", value: "sans" },
-            { label: "Mono", value: "mono" },
-          ] as Array<{ label: string; value: FontFamily }>
-        ).map((opt) =>
+        canConvertMermaid &&
           h(
             "button",
             {
-              className: `seg-btn${(first.fontFamily ?? "hand") === opt.value ? " active" : ""}`,
+              className: "btn",
+              style: "width:100%;border:1px solid var(--border);",
               onClick: () => {
-                store.setState({ defaults: { ...store.state.defaults, fontFamily: opt.value } });
-                patchAll({ fontFamily: opt.value });
+                const parsed = parseMermaidToShapes(singleMermaid.code, {
+                  origin: { x: Math.round(singleMermaid.x), y: Math.round(singleMermaid.y) },
+                  style: store.state.defaults.roughness > 0.1 ? "sketch" : "crisp",
+                });
+                if (!parsed.ok) return;
+                const existingIds = new Set(
+                  (store.state.board?.elements ?? [])
+                    .filter((el) => el.id !== singleMermaid.id)
+                    .map((el) => el.id),
+                );
+                const converted = dedupeElementIds(parsed.elements, existingIds);
+                store.commitOps([
+                  { op: "delete", ids: [singleMermaid.id] },
+                  { op: "upsert", elements: converted },
+                ]);
+                store.setState({ selectedIds: new Set(converted.map((el) => el.id)) });
+                store.showToast("Converted to editable shapes", true);
               },
             },
-            opt.label,
+            "Convert to editable shapes",
+          ),
+      ),
+    !allMermaid &&
+      h(
+        "div",
+        { className: "insp-section" },
+        h("span", { className: "insp-label" }, "Stroke"),
+        h(
+          "div",
+          { className: "swatch-row" },
+          ...INK_PALETTE.map((c) =>
+            h("button", {
+              className: `swatch${first.stroke === c.value ? " active" : ""}`,
+              style: `background:${c.value};`,
+              title: c.name,
+              "aria-label": `Stroke ${c.name}`,
+              onClick: () => {
+                store.setState({ defaults: { ...store.state.defaults, stroke: c.value } });
+                patchAll({ stroke: c.value });
+              },
+            }),
           ),
         ),
       ),
-    ),
+    !allMermaid &&
+      h(
+        "div",
+        { className: "insp-section" },
+        h("span", { className: "insp-label" }, "Fill"),
+        h(
+          "div",
+          { className: "swatch-row" },
+          ...FILL_PALETTE.map((c) =>
+            h("button", {
+              className: `swatch${c.value === "transparent" ? " swatch-transparent" : ""}${first.fill === c.value ? " active" : ""}`,
+              style: c.value === "transparent" ? "" : `background:${c.value};`,
+              title: c.name,
+              "aria-label": `Fill ${c.name}`,
+              onClick: () => {
+                store.setState({ defaults: { ...store.state.defaults, fill: c.value } });
+                patchAll({ fill: c.value });
+              },
+            }),
+          ),
+        ),
+        h(
+          "div",
+          { className: "seg-group" },
+          ...(
+            [
+              { label: "Hatch", value: "hachure" },
+              { label: "Cross", value: "cross-hatch" },
+              { label: "Solid", value: "solid" },
+            ] as Array<{ label: string; value: FillStyle }>
+          ).map((opt) =>
+            h(
+              "button",
+              {
+                className: `seg-btn${(first.fillStyle ?? "hachure") === opt.value ? " active" : ""}`,
+                onClick: () => {
+                  store.setState({ defaults: { ...store.state.defaults, fillStyle: opt.value } });
+                  patchAll({ fillStyle: opt.value });
+                },
+              },
+              opt.label,
+            ),
+          ),
+        ),
+      ),
+    !allMermaid &&
+      h(
+        "div",
+        { className: "insp-section" },
+        h("span", { className: "insp-label" }, "Stroke width & feel"),
+        h(
+          "div",
+          { className: "seg-group" },
+          ...[
+            { label: "S", w: 1.5 },
+            { label: "M", w: 2 },
+            { label: "L", w: 3.5 },
+          ].map((opt) =>
+            h(
+              "button",
+              {
+                className: `seg-btn${first.strokeWidth === opt.w ? " active" : ""}`,
+                onClick: () => {
+                  store.setState({ defaults: { ...store.state.defaults, strokeWidth: opt.w } });
+                  patchAll({ strokeWidth: opt.w });
+                },
+              },
+              opt.label,
+            ),
+          ),
+        ),
+        h(
+          "div",
+          { className: "seg-group" },
+          h(
+            "button",
+            {
+              className: `seg-btn${first.roughness > 0.1 ? " active" : ""}`,
+              onClick: () => patchAll({ roughness: 1.5 }),
+            },
+            "Sketch",
+          ),
+          h(
+            "button",
+            {
+              className: `seg-btn${first.roughness <= 0.1 ? " active" : ""}`,
+              onClick: () => patchAll({ roughness: 0 }),
+            },
+            "Crisp",
+          ),
+        ),
+      ),
+    !allMermaid &&
+      h(
+        "div",
+        { className: "insp-section" },
+        h("span", { className: "insp-label" }, "Font"),
+        h(
+          "div",
+          { className: "seg-group" },
+          ...(
+            [
+              { label: "Hand", value: "hand" },
+              { label: "Sans", value: "sans" },
+              { label: "Mono", value: "mono" },
+            ] as Array<{ label: string; value: FontFamily }>
+          ).map((opt) =>
+            h(
+              "button",
+              {
+                className: `seg-btn${(first.fontFamily ?? "hand") === opt.value ? " active" : ""}`,
+                onClick: () => {
+                  store.setState({ defaults: { ...store.state.defaults, fontFamily: opt.value } });
+                  patchAll({ fontFamily: opt.value });
+                },
+              },
+              opt.label,
+            ),
+          ),
+        ),
+      ),
     hasArrow &&
       first.type === "arrow" &&
       h(

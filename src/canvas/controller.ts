@@ -10,13 +10,12 @@ import {
   hitTestSelectionHandles,
   type RectBounds,
 } from "../../shared/geometry";
-import { extractMermaidFromClipboard, parseMermaidFlowchart } from "../../shared/mermaid";
+import { dedupeElementIds, extractMermaidFromClipboard, parseMermaidToShapes } from "../../shared/mermaid";
 import {
   type ArrowElement,
   type CanvasElement,
   createElement,
   estimateTextDimensions,
-  newElementId,
   type Point,
 } from "../../shared/schema";
 import type { Store, ToolId } from "../state";
@@ -837,35 +836,13 @@ export class CanvasController {
       const viewCenterY = (rect.height / 2 - st.camera.y) / st.camera.zoom;
       const wasEmpty = st.board.elements.length === 0;
 
-      const parsed = parseMermaidFlowchart(code, {
+      const parsed = parseMermaidToShapes(code, {
         style: st.defaults.roughness > 0.1 ? "sketch" : "crisp",
       });
 
       if (parsed.ok) {
         const existingIds = new Set(st.board.elements.map((el) => el.id));
-        const hasCollision = parsed.elements.some((el) => existingIds.has(el.id));
-        const suffix = newElementId("p").slice(2);
-        const idMap = new Map<string, string>();
-        if (hasCollision) {
-          for (const el of parsed.elements) {
-            idMap.set(el.id, `${el.id}_${suffix}`);
-          }
-        }
-
-        const remapped = hasCollision
-          ? parsed.elements.map((el) => {
-              const id = idMap.get(el.id) ?? el.id;
-              if (el.type === "arrow") {
-                return {
-                  ...el,
-                  id,
-                  startId: el.startId ? (idMap.get(el.startId) ?? el.startId) : undefined,
-                  endId: el.endId ? (idMap.get(el.endId) ?? el.endId) : undefined,
-                };
-              }
-              return { ...el, id };
-            })
-          : parsed.elements;
+        const remapped = dedupeElementIds(parsed.elements, existingIds);
 
         const bounds = getSceneBounds(remapped);
         const dx = bounds ? Math.round(viewCenterX - (bounds.x + bounds.width / 2)) : 0;
@@ -878,7 +855,10 @@ export class CanvasController {
 
         this.store.commitOps([{ op: "upsert", elements: shifted }], true);
         this.store.setState({ selectedIds: new Set(shifted.map((el) => el.id)) });
-        this.store.showToast("Pasted Mermaid flowchart", true);
+        this.store.showToast(
+          parsed.kind === "sequence" ? "Pasted Mermaid sequence diagram" : "Pasted Mermaid flowchart",
+          true,
+        );
         if (wasEmpty) {
           this.store.fitToContent();
         }

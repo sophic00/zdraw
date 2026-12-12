@@ -2,7 +2,7 @@ import { render as renderPele } from "pele";
 import { z } from "zod";
 import { getSceneBounds } from "../shared/geometry";
 import { layoutDiagram } from "../shared/layout";
-import { parseMermaidFlowchart } from "../shared/mermaid";
+import { parseMermaidToShapes } from "../shared/mermaid";
 import {
   ArrowRoutingSchema,
   createElement,
@@ -133,7 +133,7 @@ const ImportMermaidArgs = z.object({
   mode: z
     .enum(["shapes", "block"])
     .default("shapes")
-    .describe("'shapes' converts flowcharts into editable canvas shapes; 'block' embeds a live Pele SVG diagram for any Mermaid type"),
+    .describe("'shapes' converts flowcharts and sequence diagrams into native editable canvas shapes; 'block' embeds a live Pele SVG diagram for any Mermaid type"),
   x: z.number().finite().default(100),
   y: z.number().finite().default(100),
   replace: z.boolean().default(false),
@@ -358,14 +358,14 @@ const TOOLS: ToolDef[] = [
   {
     name: "import_mermaid",
     description:
-      "Import Mermaid diagram code onto a board. Use mode='shapes' to convert flowcharts into native editable shapes, or mode='block' to embed any Mermaid diagram type (sequence, ER, gantt, etc.) rendered by Pele.",
+      "Import Mermaid diagram code onto a board. Use mode='shapes' to convert flowcharts or sequence diagrams into native editable shapes, or mode='block' to embed any Mermaid diagram type (ER, gantt, state, etc.) rendered by Pele.",
     schema: ImportMermaidArgs,
     async run(raw, store) {
       const args = ImportMermaidArgs.parse(raw);
       let elements: CanvasElement[];
 
       if (args.mode === "shapes") {
-        const parsed = parseMermaidFlowchart(args.code, {
+        const parsed = parseMermaidToShapes(args.code, {
           origin: { x: args.x, y: args.y },
         });
         if (!parsed.ok) {
