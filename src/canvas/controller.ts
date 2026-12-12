@@ -307,6 +307,7 @@ export class CanvasController {
       }
 
       if (st.tool === "text") {
+        e.preventDefault();
         const el = createElement({
           type: "text",
           x: Math.round(world[0]),

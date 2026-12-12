@@ -345,4 +345,35 @@ describe("UI contracts (happy-dom)", () => {
       }
     }
   });
+
+  it("prevents default on text-tool canvas pointerdown so the inline editor keeps focus", () => {
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const store = createOwnerStore([makeBoard({ id: "brd_1", title: "Text Tool Test" })]);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    mountApp(root, store);
+
+    const canvas = root.querySelector("canvas") as HTMLCanvasElement;
+    expect(canvas).not.toBeNull();
+    canvas.setPointerCapture = vi.fn();
+
+    store.setState({ tool: "text" });
+    const evt = new PointerEvent("pointerdown", {
+      button: 0,
+      clientX: 200,
+      clientY: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    canvas.dispatchEvent(evt);
+
+    const editor = document.querySelector(".inline-editor") as HTMLTextAreaElement | null;
+    expect(evt.defaultPrevented).toBe(true);
+    expect(editor).not.toBeNull();
+    expect(document.activeElement).toBe(editor);
+
+    store.setState({ authenticated: false });
+  });
 });
