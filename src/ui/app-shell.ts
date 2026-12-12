@@ -1,4 +1,4 @@
-import { FILL_PALETTE, INK_PALETTE, type CanvasElement } from "../../shared/schema";
+import { FILL_PALETTE, INK_PALETTE, type CanvasElement, type FillStyle, type FontFamily } from "../../shared/schema";
 import { CanvasController } from "../canvas/controller";
 import { CanvasRenderer } from "../canvas/renderer";
 import { api } from "../api";
@@ -209,7 +209,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
             "p",
             null,
             isOwner
-              ? "Pick a shape from the rail, import a Mermaid diagram, or connect your AI agent via /mcp."
+              ? "Pick a shape from the rail, paste Mermaid with Ctrl+V, or connect your AI agent via /mcp."
               : "This shared board has no elements yet.",
           ),
         ),
@@ -360,7 +360,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
             title: "Toggle hand-drawn sketch vs crisp geometry",
             onClick: () =>
               store.setState({
-                defaults: { ...st.defaults, roughness: isSketch ? 0 : 1.2 },
+                defaults: { ...st.defaults, roughness: isSketch ? 0 : 1.5 },
               }),
           },
           isSketch ? "Sketch" : "Crisp",
@@ -470,6 +470,29 @@ function renderInspector(
           }),
         ),
       ),
+      h(
+        "div",
+        { className: "seg-group" },
+        ...(
+          [
+            { label: "Hatch", value: "hachure" },
+            { label: "Cross", value: "cross-hatch" },
+            { label: "Solid", value: "solid" },
+          ] as Array<{ label: string; value: FillStyle }>
+        ).map((opt) =>
+          h(
+            "button",
+            {
+              className: `seg-btn${(first.fillStyle ?? "hachure") === opt.value ? " active" : ""}`,
+              onClick: () => {
+                store.setState({ defaults: { ...store.state.defaults, fillStyle: opt.value } });
+                patchAll({ fillStyle: opt.value });
+              },
+            },
+            opt.label,
+          ),
+        ),
+      ),
     ),
     h(
       "div",
@@ -503,7 +526,7 @@ function renderInspector(
           "button",
           {
             className: `seg-btn${first.roughness > 0.1 ? " active" : ""}`,
-            onClick: () => patchAll({ roughness: 1.2 }),
+            onClick: () => patchAll({ roughness: 1.5 }),
           },
           "Sketch",
         ),
@@ -514,6 +537,34 @@ function renderInspector(
             onClick: () => patchAll({ roughness: 0 }),
           },
           "Crisp",
+        ),
+      ),
+    ),
+    h(
+      "div",
+      { className: "insp-section" },
+      h("span", { className: "insp-label" }, "Font"),
+      h(
+        "div",
+        { className: "seg-group" },
+        ...(
+          [
+            { label: "Hand", value: "hand" },
+            { label: "Sans", value: "sans" },
+            { label: "Mono", value: "mono" },
+          ] as Array<{ label: string; value: FontFamily }>
+        ).map((opt) =>
+          h(
+            "button",
+            {
+              className: `seg-btn${(first.fontFamily ?? "hand") === opt.value ? " active" : ""}`,
+              onClick: () => {
+                store.setState({ defaults: { ...store.state.defaults, fontFamily: opt.value } });
+                patchAll({ fontFamily: opt.value });
+              },
+            },
+            opt.label,
+          ),
         ),
       ),
     ),

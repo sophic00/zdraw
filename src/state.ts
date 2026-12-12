@@ -4,6 +4,7 @@ import {
   type BoardSnapshot,
   type BoardSummary,
   type CanvasElement,
+  type FillStyle,
   type FontFamily,
 } from "../shared/schema";
 import { api, BoardSocket } from "./api";
@@ -28,6 +29,7 @@ export interface Camera {
 export interface StyleDefaults {
   stroke: string;
   fill: string;
+  fillStyle: FillStyle;
   strokeWidth: number;
   roughness: number;
   fontFamily: FontFamily;
@@ -119,9 +121,10 @@ export class Store {
     defaults: {
       stroke: "#0F172A",
       fill: "transparent",
+      fillStyle: "hachure",
       strokeWidth: 2,
-      roughness: 1.2,
-      fontFamily: "sans",
+      roughness: 1.5,
+      fontFamily: "hand",
     },
     selectedIds: new Set(),
     undoStack: [],

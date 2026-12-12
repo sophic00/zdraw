@@ -7,14 +7,35 @@ import {
   getSelectionHandles,
   type RectBounds,
 } from "../../shared/geometry";
-import type {
-  ArrowElement,
-  BackgroundStyle,
-  CanvasElement,
-  FontFamily,
-  Point,
+import {
+  seedFromId,
+  type ArrowElement,
+  type BackgroundStyle,
+  type CanvasElement,
+  type FontFamily,
+  type Point,
 } from "../../shared/schema";
+import {
+  getAdaptiveRadius,
+  getArrowHeadWings,
+  getArrowLabelAnchor,
+  getRoughShapeOptions,
+  roundedDiamondSvgPath,
+  roundedPolylineSvgPath,
+  roundedRectSvgPath,
+} from "../../shared/sketch";
+import {
+  getCanvasBg,
+  getFrameDefaultFill,
+  getGridDotColor,
+  getGridLineColor,
+  resolveFill,
+  resolveLabelColor,
+  resolveStroke,
+  type ThemeMode,
+} from "../../shared/theme";
 import type { Camera } from "../state";
+import { sketchifyMermaidSvg } from "./rough-svg";
 
 export interface RenderOverlayState {
   camera: Camera;
@@ -25,35 +46,12 @@ export interface RenderOverlayState {
   background: BackgroundStyle;
 }
 
-const LIGHT_FILLS = new Set([
-  "#F1F5F9",
-  "#DBEAFE",
-  "#CCFBF1",
-  "#FEF3C7",
-  "#FFE4E6",
-  "#EDE9FE",
-  "#FFFFFF",
-]);
-
-function resolveStroke(color: string, theme: "light" | "dark"): string {
-  if (theme === "dark") {
-    if (color.toUpperCase() === "#0F172A") return "#E2E8F0";
-    if (color.toUpperCase() === "#475569") return "#94A3B8";
-  }
-  return color;
-}
-
-function resolveLabelColor(stroke: string, fill: string, theme: "light" | "dark"): string {
-  if (theme === "dark" && fill !== "transparent" && LIGHT_FILLS.has(fill.toUpperCase())) {
-    return "#0F172A";
-  }
-  return resolveStroke(stroke, theme);
-}
+const HAND_FONT_STACK = '"Excalifont", "Virgil", "Segoe Print", "Bradley Hand", cursive, sans-serif';
 
 function canvasFont(size: number, family: FontFamily, bold = false): string {
   const weight = bold ? "600 " : "";
   if (family === "mono") return `${weight}${size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  if (family === "hand") return `${weight}${size}px "Segoe Print", "Bradley Hand", cursive, sans-serif`;
+  if (family === "hand") return `${weight}${size}px ${HAND_FONT_STACK}`;
   return `${weight}${size}px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
 }
 
@@ -99,23 +97,41 @@ function drawCenteredText(
 
 function drawArrowHead(
   ctx: CanvasRenderingContext2D,
+  rc: ReturnType<typeof rough.canvas>,
   from: Point,
   to: Point,
   color: string,
   strokeWidth: number,
+  roughness: number,
+  seed: number,
 ): void {
-  const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
-  const len = 11 + strokeWidth;
-  const spread = Math.PI / 6.5;
+  const [w1, w2] = getArrowHeadWings(from, to, strokeWidth);
+  if (roughness > 0.05) {
+    const headOpts = {
+      seed,
+      roughness: Math.min(1.1, roughness * 0.7),
+      bowing: 0.8,
+      stroke: color,
+      strokeWidth,
+      disableMultiStroke: true,
+    };
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    rc.line(to[0], to[1], w1[0], w1[1], headOpts);
+    rc.line(to[0], to[1], w2[0], w2[1], headOpts);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = strokeWidth;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.beginPath();
-  ctx.moveTo(to[0] - len * Math.cos(angle - spread), to[1] - len * Math.sin(angle - spread));
+  ctx.moveTo(w1[0], w1[1]);
   ctx.lineTo(to[0], to[1]);
-  ctx.lineTo(to[0] - len * Math.cos(angle + spread), to[1] - len * Math.sin(angle + spread));
+  ctx.lineTo(w2[0], w2[1]);
   ctx.stroke();
   ctx.restore();
 }
@@ -126,9 +142,9 @@ function drawBackground(
   height: number,
   camera: Camera,
   background: BackgroundStyle,
-  theme: "light" | "dark",
+  theme: ThemeMode,
 ): void {
-  ctx.fillStyle = theme === "dark" ? "#0B1120" : "#F8FAFC";
+  ctx.fillStyle = getCanvasBg(theme);
   ctx.fillRect(0, 0, width, height);
 
   if (background === "none") return;
@@ -142,7 +158,7 @@ function drawBackground(
   const offsetY = ((camera.y % step) + step) % step;
 
   if (background === "dots") {
-    ctx.fillStyle = theme === "dark" ? "rgba(148, 163, 184, 0.22)" : "rgba(100, 116, 139, 0.26)";
+    ctx.fillStyle = getGridDotColor(theme);
     for (let x = offsetX; x < width; x += step) {
       for (let y = offsetY; y < height; y += step) {
         ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
@@ -151,7 +167,7 @@ function drawBackground(
     return;
   }
 
-  ctx.strokeStyle = theme === "dark" ? "rgba(148, 163, 184, 0.1)" : "rgba(100, 116, 139, 0.12)";
+  ctx.strokeStyle = getGridLineColor(theme);
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = offsetX; x < width; x += step) {
@@ -176,7 +192,11 @@ export class CanvasRenderer {
     if (cached) return cached;
     try {
       const res = renderPele(code);
-      const val = { svg: res.svg, width: res.width, height: res.height };
+      const val = {
+        svg: sketchifyMermaidSvg(res.svg, seedFromId(code)),
+        width: res.width,
+        height: res.height,
+      };
       this.mermaidCache.set(code, val);
       return val;
     } catch (err) {
@@ -215,7 +235,7 @@ export class CanvasRenderer {
 
     const rc = rough.canvas(canvas);
     const elementMap = buildElementMap(elements);
-    const bgPaper = overlay.theme === "dark" ? "#0B1120" : "#F8FAFC";
+    const bgPaper = getCanvasBg(overlay.theme);
 
     for (const el of elements) {
       this.drawElement(ctx, rc, el, elementMap, overlay.theme, bgPaper);
@@ -259,29 +279,49 @@ export class CanvasRenderer {
     rc: ReturnType<typeof rough.canvas>,
     el: CanvasElement,
     elementMap: ReadonlyMap<string, CanvasElement>,
-    theme: "light" | "dark",
+    theme: ThemeMode,
     bgPaper: string,
   ): void {
     const stroke = resolveStroke(el.stroke, theme);
-    const fill = el.fill;
-    const hasFill = fill !== "transparent";
+    const fillStyle = el.fillStyle ?? "hachure";
+    const resolvedFill = resolveFill(el.fill, fillStyle, theme);
+    const hasFill = resolvedFill !== "transparent";
 
     ctx.save();
     ctx.globalAlpha = el.opacity;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
 
     if (el.type === "frame") {
       ctx.save();
-      ctx.fillStyle = hasFill ? fill : "rgba(37, 99, 235, 0.04)";
-      ctx.strokeStyle = resolveStroke(el.stroke, theme);
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([7, 5]);
-      drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, 12);
-      ctx.fill();
-      ctx.stroke();
+      const useDefaultFill =
+        !hasFill || (theme === "dark" && el.fill === "rgba(37, 99, 235, 0.04)");
+      const frameFill = useDefaultFill ? getFrameDefaultFill(theme) : resolvedFill;
+      if (el.roughness > 0.05) {
+        rc.path(roundedRectSvgPath(el.x, el.y, el.width, el.height, 14), {
+          seed: el.seed,
+          roughness: Math.min(1.1, el.roughness),
+          bowing: 1,
+          stroke,
+          strokeWidth: 1.5,
+          strokeLineDash: [8, 6],
+          disableMultiStroke: true,
+          fill: frameFill,
+          fillStyle: "solid",
+        });
+      } else {
+        ctx.fillStyle = frameFill;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([7, 5]);
+        drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, 12);
+        ctx.fill();
+        ctx.stroke();
+      }
       if (el.label) {
         ctx.setLineDash([]);
-        ctx.font = canvasFont(13, "sans", true);
-        ctx.fillStyle = resolveStroke(el.stroke, theme);
+        ctx.font = canvasFont(14, el.fontFamily ?? "hand", false);
+        ctx.fillStyle = stroke;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillText(el.label, el.x + 12, el.y + 10);
@@ -292,22 +332,19 @@ export class CanvasRenderer {
     }
 
     if (el.type === "rectangle") {
+      const r = getAdaptiveRadius(el.width, el.height, el.rounded);
       if (el.roughness <= 0.05) {
-        ctx.fillStyle = fill;
+        ctx.fillStyle = resolvedFill;
         ctx.strokeStyle = stroke;
         ctx.lineWidth = el.strokeWidth;
-        drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, el.rounded ? 10 : 0);
+        drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, r);
         if (hasFill) ctx.fill();
         ctx.stroke();
       } else {
-        rc.rectangle(el.x, el.y, el.width, el.height, {
-          seed: el.seed,
-          roughness: el.roughness,
-          stroke,
-          strokeWidth: el.strokeWidth,
-          fill: hasFill ? fill : undefined,
-          fillStyle: "solid",
-        });
+        rc.path(
+          roundedRectSvgPath(el.x, el.y, el.width, el.height, r),
+          getRoughShapeOptions(el, stroke, resolvedFill, hasFill),
+        );
       }
       if (el.label) {
         drawCenteredText(
@@ -317,7 +354,7 @@ export class CanvasRenderer {
           el.y + el.height / 2,
           el.fontSize,
           el.fontFamily,
-          resolveLabelColor(el.stroke, fill, theme),
+          resolveLabelColor(el.stroke, el.fill, fillStyle, theme),
         );
       }
       ctx.restore();
@@ -330,20 +367,13 @@ export class CanvasRenderer {
       if (el.roughness <= 0.05) {
         ctx.beginPath();
         ctx.ellipse(cx, cy, el.width / 2, el.height / 2, 0, 0, Math.PI * 2);
-        ctx.fillStyle = fill;
+        ctx.fillStyle = resolvedFill;
         ctx.strokeStyle = stroke;
         ctx.lineWidth = el.strokeWidth;
         if (hasFill) ctx.fill();
         ctx.stroke();
       } else {
-        rc.ellipse(cx, cy, el.width, el.height, {
-          seed: el.seed,
-          roughness: el.roughness,
-          stroke,
-          strokeWidth: el.strokeWidth,
-          fill: hasFill ? fill : undefined,
-          fillStyle: "solid",
-        });
+        rc.ellipse(cx, cy, el.width, el.height, getRoughShapeOptions(el, stroke, resolvedFill, hasFill));
       }
       if (el.label) {
         drawCenteredText(
@@ -353,7 +383,7 @@ export class CanvasRenderer {
           cy,
           el.fontSize,
           el.fontFamily,
-          resolveLabelColor(el.stroke, fill, theme),
+          resolveLabelColor(el.stroke, el.fill, fillStyle, theme),
         );
       }
       ctx.restore();
@@ -363,32 +393,17 @@ export class CanvasRenderer {
     if (el.type === "diamond") {
       const cx = el.x + el.width / 2;
       const cy = el.y + el.height / 2;
-      const pts: Point[] = [
-        [cx, el.y],
-        [el.x + el.width, cy],
-        [cx, el.y + el.height],
-        [el.x, cy],
-      ];
+      const diamondPath = roundedDiamondSvgPath(el.x, el.y, el.width, el.height);
       if (el.roughness <= 0.05) {
-        ctx.beginPath();
-        ctx.moveTo(pts[0]![0], pts[0]![1]);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]![0], pts[i]![1]);
-        ctx.closePath();
-        ctx.fillStyle = fill;
+        const p2d = new Path2D(diamondPath);
+        ctx.fillStyle = resolvedFill;
         ctx.strokeStyle = stroke;
         ctx.lineWidth = el.strokeWidth;
         ctx.lineJoin = "round";
-        if (hasFill) ctx.fill();
-        ctx.stroke();
+        if (hasFill) ctx.fill(p2d);
+        ctx.stroke(p2d);
       } else {
-        rc.polygon(pts, {
-          seed: el.seed,
-          roughness: el.roughness,
-          stroke,
-          strokeWidth: el.strokeWidth,
-          fill: hasFill ? fill : undefined,
-          fillStyle: "solid",
-        });
+        rc.path(diamondPath, getRoughShapeOptions(el, stroke, resolvedFill, hasFill));
       }
       if (el.label) {
         drawCenteredText(
@@ -398,7 +413,7 @@ export class CanvasRenderer {
           cy,
           el.fontSize,
           el.fontFamily,
-          resolveLabelColor(el.stroke, fill, theme),
+          resolveLabelColor(el.stroke, el.fill, fillStyle, theme),
         );
       }
       ctx.restore();
@@ -483,55 +498,59 @@ export class CanvasRenderer {
     ctx.lineWidth = el.strokeWidth;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    if (el.dashed) {
-      ctx.setLineDash([7, 5]);
-    }
-
-    if (el.roughness <= 0.05 || el.dashed || controlPoint) {
+    if (el.roughness <= 0.05) {
+      if (el.dashed) {
+        ctx.setLineDash([7, 5]);
+      }
       ctx.beginPath();
       if (controlPoint) {
         const start = points[0]!;
         const end = points[points.length - 1]!;
         ctx.moveTo(start[0], start[1]);
         ctx.quadraticCurveTo(controlPoint[0], controlPoint[1], end[0], end[1]);
+      } else if (points.length > 2) {
+        const p2d = new Path2D(roundedPolylineSvgPath(points, 14));
+        ctx.stroke(p2d);
       } else {
         ctx.moveTo(points[0]![0], points[0]![1]);
-        for (let i = 1; i < points.length; i++) {
-          ctx.lineTo(points[i]![0], points[i]![1]);
-        }
+        ctx.lineTo(points[1]![0], points[1]![1]);
       }
-      ctx.stroke();
+      if (controlPoint || points.length <= 2) {
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
     } else {
-      rc.linearPath(points, {
+      const start = points[0]!;
+      const end = points[points.length - 1]!;
+      const pathD = controlPoint
+        ? `M ${start[0].toFixed(2)} ${start[1].toFixed(2)} Q ${controlPoint[0].toFixed(2)} ${controlPoint[1].toFixed(2)} ${end[0].toFixed(2)} ${end[1].toFixed(2)}`
+        : points.length > 2
+          ? roundedPolylineSvgPath(points, 14)
+          : `M ${start[0].toFixed(2)} ${start[1].toFixed(2)} L ${end[0].toFixed(2)} ${end[1].toFixed(2)}`;
+      rc.path(pathD, {
         seed: el.seed,
-        roughness: el.roughness * 0.7,
+        roughness: el.roughness * 0.85,
+        bowing: 1.15,
         stroke,
         strokeWidth: el.strokeWidth,
+        strokeLineDash: el.dashed ? [8, 7] : undefined,
+        disableMultiStroke: el.dashed,
       });
     }
-    ctx.setLineDash([]);
 
     if (el.endArrow === "arrow") {
-      const from = points[points.length - 2]!;
+      const from = controlPoint ?? points[points.length - 2]!;
       const to = points[points.length - 1]!;
-      drawArrowHead(ctx, from, to, stroke, el.strokeWidth);
+      drawArrowHead(ctx, rc, from, to, stroke, el.strokeWidth, el.roughness, el.seed + 11);
     }
     if (el.startArrow === "arrow") {
-      const from = points[1]!;
+      const from = controlPoint ?? points[1]!;
       const to = points[0]!;
-      drawArrowHead(ctx, from, to, stroke, el.strokeWidth);
+      drawArrowHead(ctx, rc, from, to, stroke, el.strokeWidth, el.roughness, el.seed + 23);
     }
 
     if (el.label) {
-      const start = points[0]!;
-      const end = points[points.length - 1]!;
-      const mid = points[Math.floor(points.length / 2)]!;
-      const lx = controlPoint
-        ? 0.25 * start[0] + 0.5 * controlPoint[0] + 0.25 * end[0]
-        : mid[0];
-      const ly = controlPoint
-        ? 0.25 * start[1] + 0.5 * controlPoint[1] + 0.25 * end[1]
-        : mid[1];
+      const [lx, ly] = getArrowLabelAnchor(points, controlPoint);
 
       ctx.font = canvasFont(13, el.fontFamily);
       const textW = ctx.measureText(el.label).width;

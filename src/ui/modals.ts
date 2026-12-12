@@ -1,7 +1,8 @@
 import { render as renderPele } from "pele";
 import { parseMermaidFlowchart } from "../../shared/mermaid";
-import { createElement } from "../../shared/schema";
+import { createElement, seedFromId } from "../../shared/schema";
 import { api } from "../api";
+import { sketchifyMermaidSvg } from "../canvas/rough-svg";
 import type { Store } from "../state";
 import { clear, h } from "./dom";
 import { icons } from "./icons";
@@ -97,7 +98,7 @@ function renderMermaidModal(store: Store): HTMLElement {
         width: Math.max(240, Math.ceil(res.width) + 24),
         height: Math.max(160, Math.ceil(res.height) + 24),
       };
-      previewBox.innerHTML = res.svg;
+      previewBox.innerHTML = sketchifyMermaidSvg(res.svg, seedFromId(code));
     } catch (err) {
       peleOk = false;
       previewBox.appendChild(

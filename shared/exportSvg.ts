@@ -1,9 +1,29 @@
+import rough from "roughjs";
+import type { RoughGenerator } from "roughjs/bin/generator";
 import {
   buildElementMap,
   getArrowPathPoints,
   getSceneBounds,
 } from "./geometry";
-import type { BoardSnapshot, CanvasElement, FontFamily } from "./schema";
+import type { BoardSnapshot, CanvasElement, FontFamily, Point } from "./schema";
+import {
+  drawableToSvgPaths,
+  getAdaptiveRadius,
+  getArrowHeadWings,
+  getArrowLabelAnchor,
+  getRoughShapeOptions,
+  roundedDiamondSvgPath,
+  roundedPolylineSvgPath,
+  roundedRectSvgPath,
+} from "./sketch";
+import {
+  getCanvasBg,
+  getFrameDefaultFill,
+  resolveFill,
+  resolveLabelColor,
+  resolveStroke,
+  type ThemeMode,
+} from "./theme";
 
 function escapeXml(str: string): string {
   return str
@@ -16,7 +36,7 @@ function escapeXml(str: string): string {
 
 function cssFont(family: FontFamily): string {
   if (family === "mono") return "ui-monospace, SFMono-Regular, Menlo, monospace";
-  if (family === "hand") return "'Segoe Print', 'Bradley Hand', cursive, sans-serif";
+  if (family === "hand") return "'Excalifont', 'Virgil', 'Segoe Print', cursive, sans-serif";
   return "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 }
 
@@ -43,14 +63,13 @@ function renderMultilineTextSvg(
 }
 
 export interface ExportSvgOptions {
-  theme?: "light" | "dark";
+  theme?: ThemeMode;
   renderMermaid?: (code: string) => { svg: string; width: number; height: number } | null;
 }
 
 export function exportBoardToSvg(board: BoardSnapshot, options?: ExportSvgOptions): string {
-  const theme = options?.theme ?? "light";
-  const bgColor = theme === "dark" ? "#0B1120" : "#F8FAFC";
-  const defaultInk = theme === "dark" ? "#E2E8F0" : "#0F172A";
+  const theme: ThemeMode = options?.theme ?? "light";
+  const bgColor = getCanvasBg(theme);
   const bounds = getSceneBounds(board.elements) ?? { x: 0, y: 0, width: 800, height: 600 };
   const pad = 40;
   const vx = Math.floor(bounds.x - pad);
@@ -59,10 +78,11 @@ export function exportBoardToSvg(board: BoardSnapshot, options?: ExportSvgOption
   const vh = Math.ceil(bounds.height + pad * 2);
 
   const elementMap = buildElementMap(board.elements);
+  const gen = rough.generator();
   const parts: string[] = [];
 
   for (const el of board.elements) {
-    parts.push(renderElementSvg(el, elementMap, bgColor, defaultInk, options?.renderMermaid));
+    parts.push(renderElementSvg(el, elementMap, gen, bgColor, theme, options?.renderMermaid));
   }
 
   return [
@@ -73,30 +93,49 @@ export function exportBoardToSvg(board: BoardSnapshot, options?: ExportSvgOption
   ].join("\n");
 }
 
-function resolveInk(color: string, themeInk: string): string {
-  return color === "#0F172A" ? themeInk : color;
-}
-
 function renderElementSvg(
   el: CanvasElement,
   elementMap: ReadonlyMap<string, CanvasElement>,
+  gen: RoughGenerator,
   bgColor: string,
-  themeInk: string,
+  theme: ThemeMode,
   renderMermaid?: (code: string) => { svg: string; width: number; height: number } | null,
 ): string {
-  const stroke = resolveInk(el.stroke, themeInk);
-  const fill = el.fill === "transparent" ? "none" : el.fill;
+  const stroke = resolveStroke(el.stroke, theme);
+  const fillStyle = el.fillStyle ?? "hachure";
+  const resolvedFill = resolveFill(el.fill, fillStyle, theme);
+  const hasFill = resolvedFill !== "transparent";
+  const fillAttr = hasFill ? resolvedFill : "none";
   const opacityAttr = el.opacity < 1 ? ` opacity="${el.opacity}"` : "";
 
   if (el.type === "frame") {
+    const useDefaultFill =
+      !hasFill || (theme === "dark" && el.fill === "rgba(37, 99, 235, 0.04)");
+    const frameFill = useDefaultFill ? getFrameDefaultFill(theme) : resolvedFill;
+    const labelFont = el.fontFamily ?? "hand";
     const labelHtml = el.label
-      ? `<text x="${el.x + 12}" y="${el.y + 20}" font-family="${cssFont("sans")}" font-size="13" font-weight="600" fill="${escapeXml(stroke)}">${escapeXml(el.label)}</text>`
+      ? `<text x="${el.x + 12}" y="${el.y + 22}" font-family="${cssFont(labelFont)}" font-size="14" fill="${escapeXml(stroke)}">${escapeXml(el.label)}</text>`
       : "";
-    return `<g${opacityAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="12" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="1.5" stroke-dasharray="6 4" />${labelHtml}</g>`;
+    if (el.roughness > 0.05) {
+      const drawable = gen.path(roundedRectSvgPath(el.x, el.y, el.width, el.height, 14), {
+        seed: el.seed,
+        roughness: Math.min(1.1, el.roughness),
+        bowing: 1,
+        stroke,
+        strokeWidth: 1.5,
+        strokeLineDash: [8, 6],
+        disableMultiStroke: true,
+        fill: frameFill,
+        fillStyle: "solid",
+      });
+      return `<g${opacityAttr}>${drawableToSvgPaths(gen, drawable)}${labelHtml}</g>`;
+    }
+    return `<g${opacityAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="12" fill="${escapeXml(frameFill)}" stroke="${escapeXml(stroke)}" stroke-width="1.5" stroke-dasharray="6 4" />${labelHtml}</g>`;
   }
 
   if (el.type === "rectangle") {
-    const rx = el.rounded ? 10 : 0;
+    const rx = getAdaptiveRadius(el.width, el.height, el.rounded);
+    const labelColor = resolveLabelColor(el.stroke, el.fill, fillStyle, theme);
     const label = el.label
       ? renderMultilineTextSvg(
           el.label,
@@ -104,29 +143,55 @@ function renderElementSvg(
           el.y + el.height / 2,
           el.fontSize,
           el.fontFamily,
-          stroke,
+          labelColor,
         )
       : "";
-    return `<g${opacityAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="${rx}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" />${label}</g>`;
+    if (el.roughness > 0.05) {
+      const drawable = gen.path(
+        roundedRectSvgPath(el.x, el.y, el.width, el.height, rx),
+        getRoughShapeOptions(el, stroke, resolvedFill, hasFill),
+      );
+      return `<g${opacityAttr}>${drawableToSvgPaths(gen, drawable)}${label}</g>`;
+    }
+    return `<g${opacityAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="${rx}" fill="${escapeXml(fillAttr)}" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" />${label}</g>`;
   }
 
   if (el.type === "ellipse") {
     const cx = el.x + el.width / 2;
     const cy = el.y + el.height / 2;
+    const labelColor = resolveLabelColor(el.stroke, el.fill, fillStyle, theme);
     const label = el.label
-      ? renderMultilineTextSvg(el.label, cx, cy, el.fontSize, el.fontFamily, stroke)
+      ? renderMultilineTextSvg(el.label, cx, cy, el.fontSize, el.fontFamily, labelColor)
       : "";
-    return `<g${opacityAttr}><ellipse cx="${cx}" cy="${cy}" rx="${el.width / 2}" ry="${el.height / 2}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" />${label}</g>`;
+    if (el.roughness > 0.05) {
+      const drawable = gen.ellipse(
+        cx,
+        cy,
+        el.width,
+        el.height,
+        getRoughShapeOptions(el, stroke, resolvedFill, hasFill),
+      );
+      return `<g${opacityAttr}>${drawableToSvgPaths(gen, drawable)}${label}</g>`;
+    }
+    return `<g${opacityAttr}><ellipse cx="${cx}" cy="${cy}" rx="${el.width / 2}" ry="${el.height / 2}" fill="${escapeXml(fillAttr)}" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" />${label}</g>`;
   }
 
   if (el.type === "diamond") {
     const cx = el.x + el.width / 2;
     const cy = el.y + el.height / 2;
-    const pts = `${cx},${el.y} ${el.x + el.width},${cy} ${cx},${el.y + el.height} ${el.x},${cy}`;
+    const diamondPath = roundedDiamondSvgPath(el.x, el.y, el.width, el.height);
+    const labelColor = resolveLabelColor(el.stroke, el.fill, fillStyle, theme);
     const label = el.label
-      ? renderMultilineTextSvg(el.label, cx, cy, el.fontSize, el.fontFamily, stroke)
+      ? renderMultilineTextSvg(el.label, cx, cy, el.fontSize, el.fontFamily, labelColor)
       : "";
-    return `<g${opacityAttr}><polygon points="${pts}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" stroke-linejoin="round" />${label}</g>`;
+    if (el.roughness > 0.05) {
+      const drawable = gen.path(
+        diamondPath,
+        getRoughShapeOptions(el, stroke, resolvedFill, hasFill),
+      );
+      return `<g${opacityAttr}>${drawableToSvgPaths(gen, drawable)}${label}</g>`;
+    }
+    return `<g${opacityAttr}><path d="${escapeXml(diamondPath)}" fill="${escapeXml(fillAttr)}" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" stroke-linejoin="round" />${label}</g>`;
   }
 
   if (el.type === "text") {
@@ -156,71 +221,86 @@ function renderElementSvg(
   if (el.type === "arrow") {
     const { points, controlPoint } = getArrowPathPoints(el, elementMap);
     if (points.length < 2) return "";
-    const dash = el.dashed ? ` stroke-dasharray="7 5"` : "";
-    let pathD = "";
-    if (controlPoint) {
-      const start = points[0]!;
-      const end = points[points.length - 1]!;
-      pathD = `M ${start[0].toFixed(1)} ${start[1].toFixed(1)} Q ${controlPoint[0].toFixed(1)} ${controlPoint[1].toFixed(1)} ${end[0].toFixed(1)} ${end[1].toFixed(1)}`;
+    const start = points[0]!;
+    const end = points[points.length - 1]!;
+    const pathD = controlPoint
+      ? `M ${start[0].toFixed(2)} ${start[1].toFixed(2)} Q ${controlPoint[0].toFixed(2)} ${controlPoint[1].toFixed(2)} ${end[0].toFixed(2)} ${end[1].toFixed(2)}`
+      : points.length > 2
+        ? roundedPolylineSvgPath(points, 14)
+        : `M ${start[0].toFixed(2)} ${start[1].toFixed(2)} L ${end[0].toFixed(2)} ${end[1].toFixed(2)}`;
+
+    let shaftSvg = "";
+    if (el.roughness > 0.05) {
+      const shaftDrawable = gen.path(pathD, {
+        seed: el.seed,
+        roughness: el.roughness * 0.85,
+        bowing: 1.15,
+        stroke,
+        strokeWidth: el.strokeWidth,
+        strokeLineDash: el.dashed ? [8, 7] : undefined,
+        disableMultiStroke: el.dashed,
+      });
+      shaftSvg = drawableToSvgPaths(gen, shaftDrawable);
     } else {
-      pathD = points
-        .map(([px, py], i) => `${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`)
-        .join(" ");
+      const dash = el.dashed ? ` stroke-dasharray="7 5"` : "";
+      shaftSvg = `<path d="${escapeXml(pathD)}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dash} />`;
     }
 
     const heads: string[] = [];
     if (el.endArrow === "arrow") {
-      const p1 = points[points.length - 2]!;
-      const p2 = points[points.length - 1]!;
-      heads.push(arrowHeadSvg(p1[0], p1[1], p2[0], p2[1], stroke, el.strokeWidth));
+      const from = controlPoint ?? points[points.length - 2]!;
+      heads.push(arrowHeadSvg(gen, from, end, stroke, el.strokeWidth, el.roughness, el.seed + 11));
     }
     if (el.startArrow === "arrow") {
-      const p1 = points[1]!;
-      const p2 = points[0]!;
-      heads.push(arrowHeadSvg(p1[0], p1[1], p2[0], p2[1], stroke, el.strokeWidth));
+      const from = controlPoint ?? points[1]!;
+      heads.push(arrowHeadSvg(gen, from, start, stroke, el.strokeWidth, el.roughness, el.seed + 23));
     }
 
     let labelSvg = "";
     if (el.label) {
-      const mid = controlPoint ?? points[Math.floor(points.length / 2)]!;
-      const lx = controlPoint
-        ? 0.25 * points[0]![0] + 0.5 * controlPoint[0] + 0.25 * points[points.length - 1]![0]
-        : mid[0];
-      const ly = controlPoint
-        ? 0.25 * points[0]![1] + 0.5 * controlPoint[1] + 0.25 * points[points.length - 1]![1]
-        : mid[1];
+      const [lx, ly] = getArrowLabelAnchor(points, controlPoint);
       const bw = Math.max(40, el.label.length * 8 + 14);
-      labelSvg = `<rect x="${lx - bw / 2}" y="${ly - 12}" width="${bw}" height="24" rx="6" fill="${bgColor}" />` +
+      labelSvg =
+        `<rect x="${lx - bw / 2}" y="${ly - 12}" width="${bw}" height="24" rx="6" fill="${bgColor}" />` +
         renderMultilineTextSvg(el.label, lx, ly, 13, el.fontFamily, stroke);
     }
 
-    return `<g${opacityAttr}><path d="${pathD}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dash} />${heads.join("")}${labelSvg}</g>`;
+    return `<g${opacityAttr}>${shaftSvg}${heads.join("")}${labelSvg}</g>`;
   }
 
   // mermaid
   if (renderMermaid) {
     const rendered = renderMermaid(el.code);
     if (rendered) {
-      return `<g${opacityAttr} transform="translate(${el.x}, ${el.y})"><svg width="${el.width}" height="${el.height}" viewBox="0 0 ${rendered.width} ${rendered.height}">${rendered.svg.replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg></g>`;
+      return `<g${opacityAttr} transform="translate(${el.x}, ${el.y})"><svg width="${el.width}" height="${el.height}" viewBox="-8 -8 ${rendered.width} ${rendered.height}">${rendered.svg.replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg></g>`;
     }
   }
-  return `<g${opacityAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="8" fill="#FFFFFF" stroke="${escapeXml(stroke)}" stroke-width="1.5" />${renderMultilineTextSvg("Mermaid Diagram", el.x + el.width / 2, el.y + el.height / 2, 14, "mono", stroke)}</g>`;
+  const fallbackFill = theme === "dark" ? "#111311" : "#FFFFFF";
+  return `<g${opacityAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="8" fill="${fallbackFill}" stroke="${escapeXml(stroke)}" stroke-width="1.5" />${renderMultilineTextSvg("Mermaid Diagram", el.x + el.width / 2, el.y + el.height / 2, 14, "mono", stroke)}</g>`;
 }
 
 function arrowHeadSvg(
-  fromX: number,
-  fromY: number,
-  toX: number,
-  toY: number,
+  gen: RoughGenerator,
+  from: Point,
+  to: Point,
   stroke: string,
   strokeWidth: number,
+  roughness: number,
+  seed: number,
 ): string {
-  const angle = Math.atan2(toY - fromY, toX - fromX);
-  const len = 11 + strokeWidth;
-  const spread = Math.PI / 6.5;
-  const x1 = toX - len * Math.cos(angle - spread);
-  const y1 = toY - len * Math.sin(angle - spread);
-  const x2 = toX - len * Math.cos(angle + spread);
-  const y2 = toY - len * Math.sin(angle + spread);
-  return `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${toX.toFixed(1)} ${toY.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" />`;
+  const [w1, w2] = getArrowHeadWings(from, to, strokeWidth);
+  if (roughness > 0.05) {
+    const headOpts = {
+      seed,
+      roughness: Math.min(1.1, roughness * 0.7),
+      bowing: 0.8,
+      stroke,
+      strokeWidth,
+      disableMultiStroke: true,
+    };
+    const d1 = gen.line(to[0], to[1], w1[0], w1[1], headOpts);
+    const d2 = gen.line(to[0], to[1], w2[0], w2[1], headOpts);
+    return drawableToSvgPaths(gen, d1) + drawableToSvgPaths(gen, d2);
+  }
+  return `<path d="M ${w1[0].toFixed(1)} ${w1[1].toFixed(1)} L ${to[0].toFixed(1)} ${to[1].toFixed(1)} L ${w2[0].toFixed(1)} ${w2[1].toFixed(1)}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" />`;
 }

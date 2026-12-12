@@ -1,6 +1,7 @@
 import { render as renderPele } from "pele";
 import { exportBoardToSvg } from "../../shared/exportSvg";
-import type { BoardSnapshot } from "../../shared/schema";
+import { seedFromId, type BoardSnapshot } from "../../shared/schema";
+import { inlinePeleThemeVars, sketchifyMermaidSvg } from "../canvas/rough-svg";
 
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -21,6 +22,22 @@ function safeFilename(title: string, ext: string): string {
   return `${slug || "zdraw-board"}.${ext}`;
 }
 
+function makeMermaidRenderer(theme: "light" | "dark") {
+  return (code: string) => {
+    try {
+      const res = renderPele(code);
+      const sketched = sketchifyMermaidSvg(res.svg, seedFromId(code));
+      return {
+        svg: inlinePeleThemeVars(sketched, theme),
+        width: res.width + 16,
+        height: res.height + 16,
+      };
+    } catch {
+      return null;
+    }
+  };
+}
+
 export function exportJson(board: BoardSnapshot): void {
   const json = JSON.stringify(board, null, 2);
   downloadBlob(new Blob([json], { type: "application/json" }), safeFilename(board.title, "json"));
@@ -29,14 +46,7 @@ export function exportJson(board: BoardSnapshot): void {
 export function exportSvg(board: BoardSnapshot, theme: "light" | "dark"): void {
   const svg = exportBoardToSvg(board, {
     theme,
-    renderMermaid: (code) => {
-      try {
-        const res = renderPele(code);
-        return { svg: res.svg, width: res.width, height: res.height };
-      } catch {
-        return null;
-      }
-    },
+    renderMermaid: makeMermaidRenderer(theme),
   });
   downloadBlob(new Blob([svg], { type: "image/svg+xml" }), safeFilename(board.title, "svg"));
 }
@@ -44,14 +54,7 @@ export function exportSvg(board: BoardSnapshot, theme: "light" | "dark"): void {
 export async function exportPng(board: BoardSnapshot, theme: "light" | "dark"): Promise<void> {
   const svg = exportBoardToSvg(board, {
     theme,
-    renderMermaid: (code) => {
-      try {
-        const res = renderPele(code);
-        return { svg: res.svg, width: res.width, height: res.height };
-      } catch {
-        return null;
-      }
-    },
+    renderMermaid: makeMermaidRenderer(theme),
   });
 
   const img = new Image();
