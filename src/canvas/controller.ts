@@ -30,6 +30,7 @@ type DragSession =
       startWorld: Point;
       initialPositions: Map<string, { x: number; y: number }>;
       moved: boolean;
+      beforeElements: CanvasElement[];
     }
   | {
       kind: "resize";
@@ -38,28 +39,33 @@ type DragSession =
       startWorld: Point;
       initialBounds: RectBounds;
       initialFontSize?: number;
+      beforeElements: CanvasElement[];
     }
   | {
       kind: "arrow-handle";
       id: string;
       end: "start" | "end";
+      beforeElements: CanvasElement[];
     }
   | {
       kind: "create-shape";
       tool: "rectangle" | "ellipse" | "diamond" | "frame";
       id: string;
       startWorld: Point;
+      beforeElements: CanvasElement[];
     }
   | {
       kind: "create-arrow";
       id: string;
       startWorld: Point;
+      beforeElements: CanvasElement[];
     }
   | {
       kind: "create-freedraw";
       id: string;
       origin: Point;
       points: Point[];
+      beforeElements: CanvasElement[];
     };
 
 function simplifyPolyline(points: Point[], tolerance = 1.6): Point[] {
@@ -232,6 +238,7 @@ export class CanvasController {
       this.canvas.setPointerCapture(e.pointerId);
 
       const st = this.store.state;
+      const beforeElements = st.board?.elements ?? [];
       const world = this.screenToWorld(e.clientX, e.clientY);
 
       if (e.button === 1 || this.spacePressed || st.tool === "pan" || st.mode !== "owner") {
@@ -258,6 +265,7 @@ export class CanvasController {
                 kind: "arrow-handle",
                 id: sel.id,
                 end: handle === "arrow-start" ? "start" : "end",
+                beforeElements,
               };
               return;
             }
@@ -269,6 +277,7 @@ export class CanvasController {
                 startWorld: world,
                 initialBounds: { x: sel.x, y: sel.y, width: sel.width, height: sel.height },
                 initialFontSize: sel.type === "text" ? sel.fontSize : undefined,
+                beforeElements,
               };
               return;
             }
@@ -298,6 +307,7 @@ export class CanvasController {
             startWorld: world,
             initialPositions,
             moved: false,
+            beforeElements,
           };
           return;
         }
@@ -349,6 +359,7 @@ export class CanvasController {
           kind: "create-arrow",
           id: el.id,
           startWorld: world,
+          beforeElements,
         };
         return;
       }
@@ -369,6 +380,7 @@ export class CanvasController {
           id: el.id,
           origin: world,
           points: [[0, 0]],
+          beforeElements,
         };
         return;
       }
@@ -395,6 +407,7 @@ export class CanvasController {
         tool: shapeTool,
         id: el.id,
         startWorld: world,
+        beforeElements,
       };
     };
 
@@ -628,11 +641,12 @@ export class CanvasController {
           const w = d.tool === "frame" ? 360 : 160;
           const h = d.tool === "frame" ? 240 : d.tool === "diamond" ? 96 : 68;
           this.store.commitOps(
-            [{ op: "patch", id: d.id, changes: { width: w, height: h } }],
+            [{ op: "upsert", elements: [{ ...el, width: w, height: h }] }],
             true,
+            d.beforeElements,
           );
         } else if (el) {
-          this.store.commitOps([{ op: "upsert", elements: [el] }], true);
+          this.store.commitOps([{ op: "upsert", elements: [el] }], true, d.beforeElements);
         }
         this.store.setState({ tool: "select" });
       } else if (d.kind === "create-arrow") {
@@ -642,27 +656,31 @@ export class CanvasController {
           if (Math.hypot(end[0], end[1]) < 8 && !el.endId) {
             this.store.commitOps([{ op: "delete", ids: [el.id] }], false);
           } else {
-            this.store.commitOps([{ op: "upsert", elements: [el] }], true);
+            this.store.commitOps([{ op: "upsert", elements: [el] }], true, d.beforeElements);
           }
         }
         this.store.setState({ tool: "select" });
       } else if (d.kind === "create-freedraw") {
         const simplified = simplifyPolyline(d.points, 1.5);
-        this.store.commitOps(
-          [{ op: "patch", id: d.id, changes: { points: simplified } }],
-          true,
-        );
+        const el = this.store.state.board?.elements.find((x) => x.id === d.id);
+        if (el?.type === "freedraw") {
+          this.store.commitOps(
+            [{ op: "upsert", elements: [{ ...el, points: simplified }] }],
+            true,
+            d.beforeElements,
+          );
+        }
       } else if (d.kind === "move" && d.moved) {
         const movedEls = (this.store.state.board?.elements ?? []).filter((e) =>
           d.initialPositions.has(e.id),
         );
         if (movedEls.length > 0) {
-          this.store.commitOps([{ op: "upsert", elements: movedEls }], true);
+          this.store.commitOps([{ op: "upsert", elements: movedEls }], true, d.beforeElements);
         }
       } else if (d.kind === "resize" || d.kind === "arrow-handle") {
         const el = this.store.state.board?.elements.find((x) => x.id === d.id);
         if (el) {
-          this.store.commitOps([{ op: "upsert", elements: [el] }], true);
+          this.store.commitOps([{ op: "upsert", elements: [el] }], true, d.beforeElements);
         }
       }
 

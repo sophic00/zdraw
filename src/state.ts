@@ -323,7 +323,7 @@ export class Store {
     sock.connect();
   }
 
-  commitOps(ops: BoardOp[], recordUndo = true): void {
+  commitOps(ops: BoardOp[], recordUndo = true, undoBeforeElements?: readonly CanvasElement[]): void {
     if (this.state.mode !== "owner" || !this.state.board || ops.length === 0) return;
 
     const beforeElements = this.state.board.elements;
@@ -336,8 +336,10 @@ export class Store {
       ops,
     );
 
-    const undoStack = recordUndo
-      ? [...this.state.undoStack.slice(-79), { forward: ops, inverse: computeInverseOps(beforeElements, ops) }]
+    const inverse = recordUndo ? computeInverseOps(undoBeforeElements ?? beforeElements, ops) : [];
+    const shouldRecord = recordUndo && (undoBeforeElements === undefined || inverse.length > 0);
+    const undoStack = shouldRecord
+      ? [...this.state.undoStack.slice(-79), { forward: ops, inverse }]
       : this.state.undoStack;
 
     this.setState({
@@ -350,7 +352,7 @@ export class Store {
         updatedAt: Date.now(),
       },
       undoStack,
-      redoStack: recordUndo ? [] : this.state.redoStack,
+      redoStack: shouldRecord ? [] : this.state.redoStack,
     });
 
     const sent = this.socket?.sendOps(ops) ?? false;

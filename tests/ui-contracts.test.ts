@@ -424,4 +424,121 @@ describe("UI contracts (happy-dom)", () => {
 
     store.setState({ authenticated: false });
   });
+
+  it("undoes and redoes move, text resize, arrow-handle, and create-shape drags", () => {
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const rectEl = createElement({
+      id: "rect_1",
+      type: "rectangle",
+      x: 100,
+      y: 100,
+      width: 100,
+      height: 60,
+    });
+    const textEl = createElement({
+      id: "txt_1",
+      type: "text",
+      text: "Hello",
+      x: 100,
+      y: 260,
+      fontSize: 15,
+    });
+    const arrowEl = createElement({
+      id: "arr_1",
+      type: "arrow",
+      x: 100,
+      y: 400,
+      points: [
+        [0, 0],
+        [80, 0],
+      ],
+    });
+
+    const store = createOwnerStore([
+      makeBoard({ id: "brd_1", title: "Drag Undo", elements: [rectEl, textEl, arrowEl] }),
+    ]);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    mountApp(root, store);
+
+    const canvas = root.querySelector("canvas") as HTMLCanvasElement;
+    canvas.setPointerCapture = vi.fn();
+    canvas.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+      right: 800,
+      bottom: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const drag = (x1: number, y1: number, x2: number, y2: number) => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", { button: 0, clientX: x1, clientY: y1, bubbles: true }),
+      );
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: x2, clientY: y2, bubbles: true }),
+      );
+      window.dispatchEvent(
+        new PointerEvent("pointerup", { button: 0, clientX: x2, clientY: y2, bubbles: true }),
+      );
+    };
+
+    const getEl = (id: string) => store.state.board!.elements.find((e) => e.id === id);
+
+    // 1. Move drag (rect_1 is on top or select it explicitly before moving)
+    store.setState({ selectedIds: new Set(["rect_1"]), tool: "select" });
+    drag(150, 130, 250, 230);
+    expect(getEl("rect_1")?.x).toBe(200);
+    expect(getEl("rect_1")?.y).toBe(200);
+    store.undo();
+    expect(getEl("rect_1")?.x).toBe(100);
+    expect(getEl("rect_1")?.y).toBe(100);
+    store.redo();
+    expect(getEl("rect_1")?.x).toBe(200);
+    expect(getEl("rect_1")?.y).toBe(200);
+
+    // 2. Text resize drag
+    store.setState({ selectedIds: new Set(["txt_1"]), tool: "select" });
+    const origW = textEl.width;
+    const origH = textEl.height;
+    drag(100 + origW, 260 + origH, 100 + origW + 120, 260 + origH + 60);
+    const scaledSize = getEl("txt_1")!.fontSize;
+    expect(scaledSize).toBeGreaterThan(15);
+    store.undo();
+    expect(getEl("txt_1")?.fontSize).toBe(15);
+    expect(getEl("txt_1")?.width).toBe(origW);
+    expect(getEl("txt_1")?.height).toBe(origH);
+    store.redo();
+    expect(getEl("txt_1")?.fontSize).toBe(scaledSize);
+
+    // 3. Arrow handle drag
+    store.setState({ selectedIds: new Set(["arr_1"]), tool: "select" });
+    drag(180, 400, 240, 460);
+    const movedArrow = getEl("arr_1");
+    expect(movedArrow?.type === "arrow" && movedArrow.points[1]).toEqual([140, 60]);
+    store.undo();
+    const restoredArrow = getEl("arr_1");
+    expect(restoredArrow?.type === "arrow" && restoredArrow.points[1]).toEqual([80, 0]);
+    store.redo();
+    const redoneArrow = getEl("arr_1");
+    expect(redoneArrow?.type === "arrow" && redoneArrow.points[1]).toEqual([140, 60]);
+
+    // 4. Create-shape drag
+    store.setState({ tool: "rectangle" });
+    const countBefore = store.state.board!.elements.length;
+    drag(300, 300, 420, 380);
+    expect(store.state.board!.elements.length).toBe(countBefore + 1);
+    store.undo();
+    expect(store.state.board!.elements.length).toBe(countBefore);
+    store.redo();
+    expect(store.state.board!.elements.length).toBe(countBefore + 1);
+
+    store.setState({ authenticated: false });
+  });
 });
