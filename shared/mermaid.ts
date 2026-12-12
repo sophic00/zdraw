@@ -1,5 +1,21 @@
+import { detectType } from "pele";
 import { type LayoutEdgeInput, type LayoutNodeInput, layoutDiagram } from "./layout";
 import type { CanvasElement } from "./schema";
+
+/**
+ * Extracts valid Mermaid diagram code from raw clipboard text,
+ * unwrapping optional Markdown ```mermaid code fences.
+ */
+export function extractMermaidFromClipboard(rawText: string): string | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+
+  const fenceMatch = trimmed.match(/^```(?:mermaid)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i);
+  const code = (fenceMatch ? fenceMatch[1]! : trimmed).trim();
+  if (!code) return null;
+
+  return detectType(code) !== null ? code : null;
+}
 
 export type MermaidParseResult =
   | { ok: true; elements: CanvasElement[]; direction: "LR" | "TB" }

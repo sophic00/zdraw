@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boundsIntersect, getElementBounds } from "../shared/geometry";
 import { layoutDiagram } from "../shared/layout";
-import { parseMermaidFlowchart } from "../shared/mermaid";
+import { extractMermaidFromClipboard, parseMermaidFlowchart } from "../shared/mermaid";
 
 describe("layoutDiagram & parseMermaidFlowchart", () => {
   it("lays out DAG with group frames and non-overlapping nodes, handling cycles safely", () => {
@@ -63,5 +63,21 @@ describe("layoutDiagram & parseMermaidFlowchart", () => {
   it("rejects non-flowchart diagrams for shape conversion cleanly", () => {
     const res = parseMermaidFlowchart(`sequenceDiagram\n  Alice->>Bob: Hello`);
     expect(res.ok).toBe(false);
+  });
+
+  it("extracts raw and fenced Mermaid code from clipboard text", () => {
+    expect(extractMermaidFromClipboard("flowchart LR\n  A --> B")).toBe("flowchart LR\n  A --> B");
+    expect(extractMermaidFromClipboard("sequenceDiagram\n  A->>B: Ping")).toBe(
+      "sequenceDiagram\n  A->>B: Ping",
+    );
+    expect(
+      extractMermaidFromClipboard("```mermaid\nflowchart TD\n  Start --> End\n```"),
+    ).toBe("flowchart TD\n  Start --> End");
+    expect(extractMermaidFromClipboard("```\nerDiagram\n  USER ||--o{ ORDER : places\n```")).toBe(
+      "erDiagram\n  USER ||--o{ ORDER : places",
+    );
+    expect(extractMermaidFromClipboard("hello world just plain text")).toBeNull();
+    expect(extractMermaidFromClipboard("const x = 42;")).toBeNull();
+    expect(extractMermaidFromClipboard("   \n  ")).toBeNull();
   });
 });

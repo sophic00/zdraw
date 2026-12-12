@@ -4,16 +4,19 @@ import {
   distancePointToSegment,
   getArrowPathPoints,
   getElementBounds,
+  getSceneBounds,
   type HandleId,
   hitTestElement,
   hitTestSelectionHandles,
   type RectBounds,
 } from "../../shared/geometry";
+import { extractMermaidFromClipboard, parseMermaidFlowchart } from "../../shared/mermaid";
 import {
   type ArrowElement,
   type CanvasElement,
   createElement,
   estimateTextDimensions,
+  newElementId,
   type Point,
 } from "../../shared/schema";
 import type { Store, ToolId } from "../state";
@@ -98,6 +101,15 @@ export class CanvasController {
   ) {
     this.bindEvents();
     this.cleanupFns.push(this.store.subscribe(() => this.scheduleRender()));
+    if (typeof document !== "undefined" && document.fonts) {
+      void document.fonts.load('16px "Excalifont"').then(() => this.scheduleRender());
+      void document.fonts.ready.then(() => this.scheduleRender());
+      const onFontLoaded = () => this.scheduleRender();
+      document.fonts.addEventListener("loadingdone", onFontLoaded);
+      this.cleanupFns.push(() => {
+        document.fonts.removeEventListener("loadingdone", onFontLoaded);
+      });
+    }
     this.scheduleRender();
   }
 
@@ -346,6 +358,7 @@ export class CanvasController {
           stroke: st.defaults.stroke,
           strokeWidth: st.defaults.strokeWidth,
           roughness: st.defaults.roughness,
+          fontFamily: st.defaults.fontFamily,
         });
         this.store.commitOps([{ op: "upsert", elements: [el] }], false);
         this.store.setState({ selectedIds: new Set([el.id]) });
@@ -388,8 +401,9 @@ export class CanvasController {
         height: 4,
         stroke: shapeTool === "frame" ? "#94A3B8" : st.defaults.stroke,
         fill: shapeTool === "frame" ? "rgba(37, 99, 235, 0.04)" : st.defaults.fill,
+        fillStyle: shapeTool === "frame" ? "solid" : st.defaults.fillStyle,
         strokeWidth: st.defaults.strokeWidth,
-        roughness: shapeTool === "frame" ? 0 : st.defaults.roughness,
+        roughness: shapeTool === "frame" ? (st.defaults.roughness > 0.1 ? 1.0 : 0) : st.defaults.roughness,
         fontFamily: st.defaults.fontFamily,
         label: shapeTool === "frame" ? "Frame" : undefined,
       });
@@ -801,6 +815,101 @@ export class CanvasController {
 
     const onResize = () => this.scheduleRender();
 
+    const onPaste = (e: ClipboardEvent) => {
+      const st = this.store.state;
+      if (st.mode !== "owner" || !st.board || st.modal !== null) return;
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        (active instanceof HTMLElement && active.isContentEditable)
+      ) {
+        return;
+      }
+
+      const raw = e.clipboardData?.getData("text/plain") ?? "";
+      const code = extractMermaidFromClipboard(raw);
+      if (!code) return;
+
+      e.preventDefault();
+      const rect = this.canvas.getBoundingClientRect();
+      const viewCenterX = (rect.width / 2 - st.camera.x) / st.camera.zoom;
+      const viewCenterY = (rect.height / 2 - st.camera.y) / st.camera.zoom;
+      const wasEmpty = st.board.elements.length === 0;
+
+      const parsed = parseMermaidFlowchart(code, {
+        style: st.defaults.roughness > 0.1 ? "sketch" : "crisp",
+      });
+
+      if (parsed.ok) {
+        const existingIds = new Set(st.board.elements.map((el) => el.id));
+        const hasCollision = parsed.elements.some((el) => existingIds.has(el.id));
+        const suffix = newElementId("p").slice(2);
+        const idMap = new Map<string, string>();
+        if (hasCollision) {
+          for (const el of parsed.elements) {
+            idMap.set(el.id, `${el.id}_${suffix}`);
+          }
+        }
+
+        const remapped = hasCollision
+          ? parsed.elements.map((el) => {
+              const id = idMap.get(el.id) ?? el.id;
+              if (el.type === "arrow") {
+                return {
+                  ...el,
+                  id,
+                  startId: el.startId ? (idMap.get(el.startId) ?? el.startId) : undefined,
+                  endId: el.endId ? (idMap.get(el.endId) ?? el.endId) : undefined,
+                };
+              }
+              return { ...el, id };
+            })
+          : parsed.elements;
+
+        const bounds = getSceneBounds(remapped);
+        const dx = bounds ? Math.round(viewCenterX - (bounds.x + bounds.width / 2)) : 0;
+        const dy = bounds ? Math.round(viewCenterY - (bounds.y + bounds.height / 2)) : 0;
+        const shifted = remapped.map((el) => ({
+          ...el,
+          x: el.x + dx,
+          y: el.y + dy,
+        }));
+
+        this.store.commitOps([{ op: "upsert", elements: shifted }], true);
+        this.store.setState({ selectedIds: new Set(shifted.map((el) => el.id)) });
+        this.store.showToast("Pasted Mermaid flowchart", true);
+        if (wasEmpty) {
+          this.store.fitToContent();
+        }
+        return;
+      }
+
+      const rendered = this.renderer.renderMermaidSvg(code);
+      if ("error" in rendered) {
+        this.store.showToast(`Mermaid syntax error: ${rendered.error}`);
+        return;
+      }
+
+      const width = Math.max(240, Math.ceil(rendered.width) + 24);
+      const height = Math.max(160, Math.ceil(rendered.height) + 24);
+      const el = createElement({
+        type: "mermaid",
+        x: Math.round(viewCenterX - width / 2),
+        y: Math.round(viewCenterY - height / 2),
+        width,
+        height,
+        code,
+      });
+
+      this.store.commitOps([{ op: "upsert", elements: [el] }], true);
+      this.store.setState({ selectedIds: new Set([el.id]) });
+      this.store.showToast("Pasted Mermaid diagram", true);
+      if (wasEmpty) {
+        this.store.fitToContent();
+      }
+    };
+
     this.canvas.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -809,6 +918,7 @@ export class CanvasController {
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("resize", onResize);
+    window.addEventListener("paste", onPaste);
 
     this.cleanupFns.push(() => {
       this.canvas.removeEventListener("pointerdown", onPointerDown);
@@ -819,6 +929,7 @@ export class CanvasController {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("paste", onPaste);
     });
   }
 
@@ -856,6 +967,12 @@ export class CanvasController {
     ta.style.width = `${w}px`;
     ta.style.minHeight = `${h}px`;
     ta.style.fontSize = `${Math.max(13, Math.round(el.fontSize * camera.zoom))}px`;
+    ta.style.fontFamily =
+      el.fontFamily === "mono"
+        ? "var(--font-mono)"
+        : el.fontFamily === "hand"
+          ? "var(--font-hand)"
+          : "var(--font-sans)";
     ta.style.textAlign = el.type === "text" ? el.align : "center";
     ta.dataset.elId = el.id;
 
