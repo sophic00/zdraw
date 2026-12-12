@@ -152,37 +152,40 @@ export function mountApp(root: HTMLElement, store: Store): void {
 
     const topRight = h(
       "div",
-      { className: "island pill" },
+      { className: "top-actions" },
       isOwner
         ? h(
             "button",
             {
-              className: "btn",
+              className: "btn btn-expand",
+              "aria-label": "Mermaid",
               onClick: () => store.setState({ modal: "mermaid", editingMermaidId: null }),
             },
             icons.mermaid(),
-            h("span", { className: "btn-label-hide-sm" }, "Mermaid"),
+            h("span", { className: "btn-label" }, "Mermaid"),
           )
         : h("span", { className: "readonly-pill" }, "Read-only"),
       isOwner &&
         h(
           "button",
           {
-            className: "btn",
+            className: "btn btn-expand",
+            "aria-label": "Share",
             onClick: () => store.setState({ modal: "share" }),
           },
           icons.share(),
-          h("span", { className: "btn-label-hide-sm" }, "Share"),
+          h("span", { className: "btn-label" }, "Share"),
         ),
       isOwner &&
         h(
           "button",
           {
-            className: "btn",
+            className: "btn btn-expand",
+            "aria-label": "Agent",
             onClick: () => store.setState({ modal: "agent" }),
           },
           icons.agent(),
-          h("span", { className: "btn-label-hide-sm" }, "Agent"),
+          h("span", { className: "btn-label" }, "Agent"),
         ),
       h(
         "button",

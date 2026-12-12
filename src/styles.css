@@ -247,6 +247,36 @@ textarea:focus-visible {
   max-width: 100%;
 }
 
+.top-actions {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.btn-expand {
+  gap: 0;
+  height: 34px;
+  padding: 0 9px;
+}
+
+.btn-label {
+  display: inline-block;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  margin-left: 0;
+  transition: max-width 160ms ease, opacity 120ms ease, margin-left 160ms ease;
+}
+
+.btn-expand:hover .btn-label,
+.btn-expand:focus-visible .btn-label {
+  max-width: 80px;
+  opacity: 1;
+  margin-left: 6px;
+}
+
 .title-input {
   border: 1px solid transparent;
   background: transparent;
