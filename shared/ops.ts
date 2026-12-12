@@ -1,0 +1,149 @@
+import { z } from "zod";
+import { buildElementMap, resolveArrowEndpoints } from "./geometry";
+import {
+  BackgroundStyleSchema,
+  type BackgroundStyle,
+  type CanvasElement,
+  CanvasElementSchema,
+} from "./schema";
+
+export const UpsertOpSchema = z.object({
+  op: z.literal("upsert"),
+  elements: z.array(CanvasElementSchema).max(1000),
+});
+
+export const PatchOpSchema = z.object({
+  op: z.literal("patch"),
+  id: z.string().min(1).max(128),
+  changes: z.record(z.string(), z.unknown()),
+});
+
+export const DeleteOpSchema = z.object({
+  op: z.literal("delete"),
+  ids: z.array(z.string().min(1).max(128)).max(1000),
+});
+
+export const ReplaceAllOpSchema = z.object({
+  op: z.literal("replace_all"),
+  elements: z.array(CanvasElementSchema).max(2000),
+});
+
+export const SetMetaOpSchema = z.object({
+  op: z.literal("set_meta"),
+  title: z.string().min(1).max(160).optional(),
+  background: BackgroundStyleSchema.optional(),
+});
+
+export const BoardOpSchema = z.discriminatedUnion("op", [
+  UpsertOpSchema,
+  PatchOpSchema,
+  DeleteOpSchema,
+  ReplaceAllOpSchema,
+  SetMetaOpSchema,
+]);
+
+export type BoardOp = z.infer<typeof BoardOpSchema>;
+
+export interface BoardStateSlice {
+  title: string;
+  background: BackgroundStyle;
+  elements: CanvasElement[];
+}
+
+export function sortElementsDeterministic(elements: CanvasElement[]): CanvasElement[] {
+  return [...elements].sort((a, b) => {
+    if (a.zIndex !== b.zIndex) return a.zIndex - b.zIndex;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export function applyOps(state: BoardStateSlice, ops: readonly BoardOp[]): BoardStateSlice {
+  let title = state.title;
+  let background = state.background;
+  const map = new Map<string, CanvasElement>();
+  for (const el of state.elements) {
+    map.set(el.id, el);
+  }
+
+  for (const op of ops) {
+    if (op.op === "set_meta") {
+      if (op.title !== undefined) title = op.title;
+      if (op.background !== undefined) background = op.background;
+      continue;
+    }
+
+    if (op.op === "replace_all") {
+      map.clear();
+      for (const el of op.elements) {
+        map.set(el.id, el);
+      }
+      continue;
+    }
+
+    if (op.op === "upsert") {
+      for (const el of op.elements) {
+        map.set(el.id, el);
+      }
+      continue;
+    }
+
+    if (op.op === "patch") {
+      const existing = map.get(op.id);
+      if (!existing) continue;
+      // Preserve id and type immutably
+      const candidate = {
+        ...existing,
+        ...op.changes,
+        id: existing.id,
+        type: existing.type,
+      };
+      const parsed = CanvasElementSchema.safeParse(candidate);
+      if (parsed.success) {
+        map.set(existing.id, parsed.data);
+      }
+      continue;
+    }
+
+    if (op.op === "delete") {
+      if (op.ids.length === 0) continue;
+      const deleteSet = new Set(op.ids);
+      const snapshotBefore = buildElementMap(Array.from(map.values()));
+
+      // Unbind any surviving arrows referencing deleted targets so they stay at current endpoints
+      for (const [id, el] of map.entries()) {
+        if (deleteSet.has(id) || el.type !== "arrow") continue;
+        const startDeleted = Boolean(el.startId && deleteSet.has(el.startId));
+        const endDeleted = Boolean(el.endId && deleteSet.has(el.endId));
+        if (!startDeleted && !endDeleted) continue;
+
+        const { start, end } = resolveArrowEndpoints(el, snapshotBefore);
+        const relPoints =
+          el.points.length <= 2
+            ? ([
+                [0, 0],
+                [end[0] - start[0], end[1] - start[1]],
+              ] as [number, number][])
+            : el.points;
+
+        map.set(id, {
+          ...el,
+          x: el.points.length <= 2 ? start[0] : el.x,
+          y: el.points.length <= 2 ? start[1] : el.y,
+          points: relPoints,
+          startId: startDeleted ? undefined : el.startId,
+          endId: endDeleted ? undefined : el.endId,
+        });
+      }
+
+      for (const id of deleteSet) {
+        map.delete(id);
+      }
+    }
+  }
+
+  return {
+    title,
+    background,
+    elements: sortElementsDeterministic(Array.from(map.values())),
+  };
+}
