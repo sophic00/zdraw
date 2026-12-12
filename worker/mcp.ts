@@ -6,6 +6,7 @@ import { parseMermaidFlowchart } from "../shared/mermaid";
 import {
   ArrowRoutingSchema,
   createElement,
+  FillStyleSchema,
   FontFamilySchema,
   type CanvasElement,
   type PartialElementInput,
@@ -45,6 +46,7 @@ const DrawElementInputSchema = z.object({
   align: z.enum(["left", "center", "right"]).optional(),
   stroke: z.string().optional(),
   fill: z.string().optional(),
+  fillStyle: FillStyleSchema.optional(),
   strokeWidth: z.number().finite().min(0.5).max(16).optional(),
   roughness: z.number().finite().min(0).max(4).optional(),
   opacity: z.number().finite().min(0).max(1).optional(),

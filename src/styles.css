@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Excalifont";
+  src: url("/fonts/Excalifont-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --bg-paper: #f8fafc;
   --surface: #ffffff;
@@ -13,41 +21,54 @@
   --shadow-island: 0 4px 18px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-hand: "Excalifont", "Virgil", "Segoe Print", "Bradley Hand", cursive, sans-serif;
 
   /* Pele Mermaid theming tokens */
   --pele-bg: #ffffff;
-  --pele-surface: #f8fafc;
+  --pele-surface: #cbd5e1;
   --pele-surface-alt: #f1f5f9;
   --pele-fg: #0f172a;
-  --pele-muted: #64748b;
-  --pele-border: #cbd5e1;
-  --pele-line: #475569;
+  --pele-muted: #475569;
+  --pele-border: #1e293b;
+  --pele-line: #334155;
   --pele-accent: #2563eb;
-  --pele-font: var(--font-sans);
+  --pele-font: var(--font-hand);
   --pele-font-mono: var(--font-mono);
-  --pele-radius: 8px;
+  --pele-radius: 10px;
 }
 
 [data-theme="dark"] {
-  --bg-paper: #0b1120;
-  --surface: #111827;
-  --surface-hover: #1e293b;
-  --ink: #e2e8f0;
-  --muted: #94a3b8;
-  --border: #1e293b;
-  --border-strong: #334155;
+  --bg-paper: #040804;
+  --surface: #111311;
+  --surface-hover: #1c1f1c;
+  --ink: #f2f2f2;
+  --muted: #9a9e9a;
+  --border: #232623;
+  --border-strong: #363a36;
   --accent: #3b82f6;
   --accent-soft: rgba(59, 130, 246, 0.18);
-  --shadow-island: 0 6px 22px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-island: 0 8px 28px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 255, 255, 0.04);
 
-  --pele-bg: #111827;
-  --pele-surface: #1e293b;
-  --pele-surface-alt: #0f172a;
-  --pele-fg: #e2e8f0;
-  --pele-muted: #94a3b8;
-  --pele-border: #334155;
-  --pele-line: #94a3b8;
+  --pele-bg: #111311;
+  --pele-surface: #2e322e;
+  --pele-surface-alt: #1a1c1a;
+  --pele-fg: #f2f2f2;
+  --pele-muted: #9a9e9a;
+  --pele-border: #d4d8d4;
+  --pele-line: #b5bab5;
   --pele-accent: #60a5fa;
+}
+
+[data-theme="dark"] .backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+[data-theme="dark"] .mermaid-card {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="dark"] .seg-btn.active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 * {

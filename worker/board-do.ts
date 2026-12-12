@@ -8,6 +8,8 @@ import {
 } from "../shared/schema";
 import type { Env } from "./env";
 
+const CURRENT_STYLE_VERSION = "2";
+
 interface SocketAttachment {
   role: "owner" | "viewer";
   clientId: string;
@@ -84,10 +86,57 @@ export class BoardDO extends DurableObject<Env> {
     return sortElementsDeterministic(elements);
   }
 
+  private ensureStyleMigration(meta: Map<string, string>): void {
+    if (!meta.has("id") || meta.get("styleVersion") === CURRENT_STYLE_VERSION) {
+      return;
+    }
+
+    this.ctx.storage.transactionSync(() => {
+      const rows = this.ctx.storage.sql
+        .exec("SELECT id, data FROM elements")
+        .toArray() as unknown as Array<{ id: string; data: string }>;
+
+      for (const row of rows) {
+        try {
+          const parsed = CanvasElementSchema.safeParse(JSON.parse(row.data));
+          if (!parsed.success) continue;
+          const el = { ...parsed.data };
+          let changed = false;
+
+          if (el.fontFamily === "sans") {
+            el.fontFamily = "hand";
+            changed = true;
+          }
+          if (el.type === "frame" && el.roughness === 0) {
+            el.roughness = 1.0;
+            changed = true;
+          } else if (el.roughness === 1.2 || el.roughness === 1.15) {
+            el.roughness = 1.5;
+            changed = true;
+          }
+
+          if (changed) {
+            this.ctx.storage.sql.exec(
+              "UPDATE elements SET data = ? WHERE id = ?",
+              JSON.stringify(el),
+              row.id,
+            );
+          }
+        } catch {
+          // Ignore corrupt row
+        }
+      }
+
+      this.writeMeta({ styleVersion: CURRENT_STYLE_VERSION });
+      meta.set("styleVersion", CURRENT_STYLE_VERSION);
+    });
+  }
+
   private readSnapshotSync(): BoardSnapshot | null {
     const meta = this.readMetaMap();
     const id = meta.get("id");
     if (!id) return null;
+    this.ensureStyleMigration(meta);
     const now = Date.now();
     const backgroundRaw = meta.get("background");
     const background: BackgroundStyle =
@@ -152,6 +201,7 @@ export class BoardDO extends DurableObject<Env> {
         background: "dots",
         shareToken: null,
         version: "1",
+        styleVersion: CURRENT_STYLE_VERSION,
         createdAt: String(now),
         updatedAt: String(now),
       });

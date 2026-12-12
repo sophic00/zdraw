@@ -23,6 +23,9 @@ export const FILL_PALETTE = [
 export const FontFamilySchema = z.enum(["sans", "mono", "hand"]);
 export type FontFamily = z.infer<typeof FontFamilySchema>;
 
+export const FillStyleSchema = z.enum(["hachure", "cross-hatch", "solid"]);
+export type FillStyle = z.infer<typeof FillStyleSchema>;
+
 export const ArrowHeadSchema = z.enum(["none", "arrow"]);
 export type ArrowHead = z.infer<typeof ArrowHeadSchema>;
 
@@ -46,14 +49,15 @@ export const BaseElementFields = {
   height: z.number().finite().min(0),
   stroke: z.string().min(1).max(32).default("#0F172A"),
   fill: z.string().min(1).max(32).default("transparent"),
+  fillStyle: FillStyleSchema.default("hachure"),
   strokeWidth: z.number().finite().min(0.5).max(16).default(2),
-  roughness: z.number().finite().min(0).max(4).default(1.2),
+  roughness: z.number().finite().min(0).max(4).default(1.5),
   opacity: z.number().finite().min(0).max(1).default(1),
   zIndex: z.number().finite().default(0),
   seed: z.number().int().positive().default(1),
   label: z.string().max(4000).optional(),
   fontSize: z.number().finite().min(8).max(96).default(15),
-  fontFamily: FontFamilySchema.default("sans"),
+  fontFamily: FontFamilySchema.default("hand"),
 };
 
 export const RectangleElementSchema = z.object({
@@ -168,10 +172,10 @@ export function seedFromId(id: string): number {
 export function estimateTextDimensions(
   text: string,
   fontSize = 15,
-  fontFamily: FontFamily = "sans",
+  fontFamily: FontFamily = "hand",
 ): { width: number; height: number } {
   const lines = text.split("\n");
-  const charWidthFactor = fontFamily === "mono" ? 0.62 : 0.56;
+  const charWidthFactor = fontFamily === "mono" ? 0.62 : fontFamily === "hand" ? 0.6 : 0.56;
   let maxCols = 0;
   for (const line of lines) {
     if (line.length > maxCols) maxCols = line.length;
@@ -203,15 +207,16 @@ export type PartialElementInput =
 export function createElement(input: PartialElementInput): CanvasElement {
   const id = input.id ?? newElementId(input.type.slice(0, 4));
   const fontSize = input.fontSize ?? 15;
-  const fontFamily = input.fontFamily ?? "sans";
+  const fontFamily = input.fontFamily ?? "hand";
   const base = {
     id,
     x: input.x ?? 0,
     y: input.y ?? 0,
     stroke: input.stroke ?? "#0F172A",
     fill: input.fill ?? "transparent",
+    fillStyle: input.fillStyle ?? "hachure",
     strokeWidth: input.strokeWidth ?? 2,
-    roughness: input.roughness ?? 1.2,
+    roughness: input.roughness ?? 1.5,
     opacity: input.opacity ?? 1,
     zIndex: input.zIndex ?? 0,
     seed: input.seed ?? seedFromId(id),
@@ -289,8 +294,9 @@ export function createElement(input: PartialElementInput): CanvasElement {
       width: input.width ?? 360,
       height: input.height ?? 240,
       fill: input.fill ?? "rgba(37, 99, 235, 0.04)",
+      fillStyle: input.fillStyle ?? "solid",
       stroke: input.stroke ?? "#94A3B8",
-      roughness: input.roughness ?? 0,
+      roughness: input.roughness ?? 1.0,
       zIndex: input.zIndex ?? -10,
     });
   }

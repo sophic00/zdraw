@@ -30,8 +30,8 @@ export interface LayoutDiagramInput {
   style?: "sketch" | "crisp";
 }
 
-function measureNodeSize(node: LayoutNodeInput): { width: number; height: number } {
-  const { width: tw, height: th } = estimateTextDimensions(node.label, 15, "sans");
+function measureNodeSize(node: LayoutNodeInput, fontFamily: "hand" | "sans" = "hand"): { width: number; height: number } {
+  const { width: tw, height: th } = estimateTextDimensions(node.label, 16, fontFamily);
   const shape = node.type ?? "rectangle";
   if (shape === "diamond") {
     return {
@@ -67,7 +67,9 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
 
   if (nodes.length === 0) return [];
 
-  const roughness = style === "crisp" ? 0 : 1.15;
+  const roughness = style === "crisp" ? 0 : 1.5;
+  const fontFamily = style === "crisp" ? "sans" : "hand";
+  const fillStyle = style === "crisp" ? "solid" : "hachure";
   const nodeMap = new Map<string, LayoutNodeInput>();
   for (const n of nodes) {
     nodeMap.set(n.id, n);
@@ -190,7 +192,7 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
   // Measure sizes
   const sizes = new Map<string, { width: number; height: number }>();
   for (const n of nodes) {
-    sizes.set(n.id, measureNodeSize(n));
+    sizes.set(n.id, measureNodeSize(n, fontFamily));
   }
 
   const layerGap = direction === "LR" ? 124 : 92;
@@ -281,6 +283,8 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
         width: Math.round(maxX - minX + padX * 2),
         height: Math.round(maxY - minY + padTop + padBottom),
         label: groupName,
+        roughness: style === "crisp" ? 0 : 1.0,
+        fontFamily,
         zIndex: -10,
       }),
     );
@@ -301,7 +305,10 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
         label: n.label,
         stroke: n.stroke ?? "#0F172A",
         fill: n.fill ?? "#F1F5F9",
+        fillStyle,
         roughness,
+        fontSize: 16,
+        fontFamily,
         zIndex: i + 1,
       }),
     );
@@ -333,6 +340,7 @@ export function layoutDiagram(input: LayoutDiagramInput): CanvasElement[] {
         routing: e.routing ?? "straight",
         stroke: "#475569",
         roughness,
+        fontFamily,
         zIndex: nodes.length + i + 1,
       }),
     );
