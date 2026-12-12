@@ -64,9 +64,15 @@ export interface AppState {
 }
 
 function getInitialTheme(): "light" | "dark" {
-  const saved = localStorage.getItem("zdraw_theme");
+  const saved =
+    typeof localStorage !== "undefined" && typeof localStorage.getItem === "function"
+      ? localStorage.getItem("zdraw_theme")
+      : null;
   if (saved === "light" || saved === "dark") return saved;
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 }
 
 export class Store {

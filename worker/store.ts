@@ -1,5 +1,10 @@
 import type { BoardOp } from "../shared/ops";
-import type { BoardSnapshot, BoardSummary, CanvasElement } from "../shared/schema";
+import {
+  BoardSnapshotSchema,
+  type BoardSnapshot,
+  type BoardSummary,
+  type CanvasElement,
+} from "../shared/schema";
 import type { Env } from "./env";
 
 export interface BoardStore {
@@ -16,6 +21,14 @@ export interface BoardStore {
   setShareToken(boardId: string, enabled: boolean): Promise<BoardSnapshot | null>;
   getBoardByShareToken(shareToken: string): Promise<BoardSnapshot | null>;
   resolveShareToken(shareToken: string): Promise<string | null>;
+}
+
+function parseSnapshot(raw: unknown): BoardSnapshot {
+  return BoardSnapshotSchema.parse(raw);
+}
+
+function parseNullableSnapshot(raw: unknown): BoardSnapshot | null {
+  return raw == null ? null : BoardSnapshotSchema.parse(raw);
 }
 
 export function generateBoardId(): string {
@@ -51,12 +64,12 @@ export function createWorkerBoardStore(env: Env): BoardStore {
     async createBoard(title = "Untitled Board", initialElements = []) {
       const id = generateBoardId();
       const stub = getBoardStub(id);
-      return (await stub.initBoard(id, title, initialElements)) as unknown as BoardSnapshot;
+      return parseSnapshot(await stub.initBoard(id, title, initialElements));
     },
 
     async getBoard(boardId) {
       const stub = getBoardStub(boardId);
-      return (await stub.getSnapshot()) as unknown as BoardSnapshot | null;
+      return parseNullableSnapshot(await stub.getSnapshot());
     },
 
     async applyOps(boardId, ops, source, clientId) {
@@ -64,12 +77,7 @@ export function createWorkerBoardStore(env: Env): BoardStore {
       if (!(await stub.exists())) {
         return null;
       }
-      return (await stub.applyMutation(
-        ops,
-        source,
-        clientId,
-        boardId,
-      )) as unknown as BoardSnapshot;
+      return parseSnapshot(await stub.applyMutation(ops, source, clientId, boardId));
     },
 
     async deleteBoard(boardId) {
@@ -88,7 +96,7 @@ export function createWorkerBoardStore(env: Env): BoardStore {
         return null;
       }
       const token = enabled ? generateShareToken() : null;
-      return (await stub.setShareToken(token)) as unknown as BoardSnapshot | null;
+      return parseNullableSnapshot(await stub.setShareToken(token));
     },
 
     async resolveShareToken(shareToken) {
@@ -98,7 +106,7 @@ export function createWorkerBoardStore(env: Env): BoardStore {
     async getBoardByShareToken(shareToken) {
       const boardId = await getDirectory().resolveShareToken(shareToken);
       if (!boardId) return null;
-      return (await getBoardStub(boardId).getSnapshot()) as unknown as BoardSnapshot | null;
+      return parseNullableSnapshot(await getBoardStub(boardId).getSnapshot());
     },
   };
 }

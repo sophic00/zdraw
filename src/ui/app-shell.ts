@@ -10,7 +10,7 @@ import {
 import { CanvasController } from "../canvas/controller";
 import { CanvasRenderer } from "../canvas/renderer";
 import { api } from "../api";
-import type { Store, ToolId } from "../state";
+import type { AppState, Store, ToolId } from "../state";
 import { clear, h } from "./dom";
 import { exportJson, exportPng, exportSvg } from "./export";
 import { icons } from "./icons";
@@ -29,26 +29,54 @@ const TOOLS: Array<{ id: ToolId; title: string; key: string; icon: () => SVGSVGE
   { id: "frame", title: "Frame", key: "F", icon: icons.frame },
 ];
 
+function getModalRenderKey(st: AppState): string {
+  if (!st.modal) return "";
+  if (st.modal === "mermaid") return `mermaid:${st.editingMermaidId ?? "new"}`;
+  if (st.modal === "agent") return `agent:${st.board?.id ?? ""}`;
+  if (st.modal === "share") return `share:${st.board?.id ?? ""}:${st.board?.shareToken ?? ""}`;
+  return `boards:${st.board?.id ?? ""}:${st.boards.map((b) => `${b.id}:${b.title}:${b.elementCount}`).join("|")}`;
+}
+
 export function mountApp(root: HTMLElement, store: Store): void {
   const renderer = new CanvasRenderer();
   let controller: CanvasController | null = null;
   let exportMenuOpen = false;
+  let lastModalKey = "";
 
-  // Persistent canvas stage so re-renders of HUD never tear down the canvas
+  // Persistent canvas stage so re-renders of HUD never tear down the canvas or active modal
   const workspace = h("div", { className: "workspace" });
   const canvasEl = h("canvas", { className: "canvas-el" }) as HTMLCanvasElement;
   const mermaidLayer = h("div", { className: "mermaid-layer" });
   const hudRoot = h("div", { className: "hud-root" });
+  const modalRoot = h("div", { className: "modal-root" });
 
   workspace.appendChild(canvasEl);
   workspace.appendChild(mermaidLayer);
   workspace.appendChild(hudRoot);
+  workspace.appendChild(modalRoot);
+
+  function resetModalRoot() {
+    if (lastModalKey !== "") {
+      lastModalKey = "";
+      clear(modalRoot);
+    }
+  }
+
+  function syncModal(st: AppState) {
+    const nextKey = getModalRenderKey(st);
+    if (nextKey === lastModalKey) return;
+    lastModalKey = nextKey;
+    clear(modalRoot);
+    const modal = renderModal(store);
+    if (modal) modalRoot.appendChild(modal);
+  }
 
   function renderHud() {
     const st = store.state;
 
     // Wait for auth check
     if (!st.authChecked) {
+      resetModalRoot();
       clear(root);
       root.appendChild(
         h(
@@ -62,6 +90,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
 
     // Auth gate
     if (!st.authenticated && st.mode === "owner") {
+      resetModalRoot();
       controller?.destroy();
       controller = null;
       clear(root);
@@ -71,6 +100,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
 
     // Share error screen
     if (st.mode === "share" && st.error && !st.board) {
+      resetModalRoot();
       clear(root);
       root.appendChild(
         h(
@@ -406,8 +436,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
       );
     }
 
-    const modal = renderModal(store);
-    if (modal) hudRoot.appendChild(modal);
+    syncModal(st);
   }
 
   store.subscribe(renderHud);

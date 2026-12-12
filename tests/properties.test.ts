@@ -273,20 +273,25 @@ describe("property-based invariants (fast-check)", () => {
           edges.map(([a, b, dashed]) => `  ${a} ${dashed ? "-.->" : "-->"} ${b}`).join("\n"),
       );
 
+    const seqActors = ["User", "api-gw", "db-1", "auth-svc"] as const;
     const arbSequence = fc
       .array(
         fc.tuple(
-          fc.constantFrom("User", "Worker", "DB", "Agent"),
-          fc.constantFrom("User", "Worker", "DB", "Agent"),
+          fc.constantFrom(...seqActors),
+          fc.constantFrom(...seqActors),
           fc.constantFrom("->>", "-->>", "->", "-->"),
+          fc.constantFrom("", "+", "-"),
           fc.string({ minLength: 1, maxLength: 20 }).filter((s) => !/[\r\n]/.test(s)),
         ),
         { minLength: 1, maxLength: 6 },
       )
       .map(
         (msgs) =>
-          "sequenceDiagram\n" + msgs.map(([a, b, arrow, text]) => `  ${a}${arrow}${b}: ${text}`).join("\n"),
+          "sequenceDiagram\n" +
+          msgs.map(([a, b, arrow, act, text]) => `  ${a}${arrow}${act}${b}: ${text}`).join("\n"),
       );
+
+    const validSeqActorSet = new Set<string>(seqActors);
 
     fc.assert(
       fc.property(fc.oneof(fc.string({ maxLength: 160 }), arbFlowchart, arbSequence), (code) => {
@@ -300,6 +305,14 @@ describe("property-based invariants (fast-check)", () => {
           expect(ids.size).toBe(res.elements.length);
           for (const el of res.elements) {
             assertFiniteElement(el);
+          }
+          if (res.kind === "sequence" && code.startsWith("sequenceDiagram")) {
+            for (const el of res.elements) {
+              if (el.id.startsWith("seq_") && el.id.endsWith("_top")) {
+                const actorId = el.id.slice("seq_".length, -"_top".length);
+                expect(validSeqActorSet.has(actorId)).toBe(true);
+              }
+            }
           }
         }
       }),

@@ -5,6 +5,7 @@ import { createElement, type BoardSnapshot } from "../shared/schema";
 import {
   drawableToSvgPaths,
   getAdaptiveRadius,
+  getArrowLabelAnchor,
   roundedDiamondSvgPath,
   roundedPolylineSvgPath,
   roundedRectSvgPath,
@@ -117,5 +118,45 @@ describe("sketch & theme", () => {
     const lightSvg = exportBoardToSvg(board, { theme: "light" });
     expect(lightSvg).toContain('fill="#F8FAFC"');
     expect(lightSvg).toContain('stroke="#93C5FD"');
+  });
+
+  it("centers arrow labels at the visual path midpoint rather than the endpoint", () => {
+    // 2-point straight arrow: midpoint, never endpoint [100, 40]
+    expect(
+      getArrowLabelAnchor([
+        [0, 0],
+        [100, 40],
+      ]),
+    ).toEqual([50, 20]);
+
+    // 4-point orthogonal arrow: midpoint of middle segment
+    expect(
+      getArrowLabelAnchor([
+        [0, 0],
+        [50, 0],
+        [50, 80],
+        [100, 80],
+      ]),
+    ).toEqual([50, 40]);
+
+    // 3-point polyline: center vertex
+    expect(
+      getArrowLabelAnchor([
+        [0, 0],
+        [40, 20],
+        [80, 0],
+      ]),
+    ).toEqual([40, 20]);
+
+    // Quadratic curve: 0.25*P0 + 0.5*C + 0.25*P1
+    expect(
+      getArrowLabelAnchor(
+        [
+          [0, 0],
+          [100, 0],
+        ],
+        [50, 40],
+      ),
+    ).toEqual([50, 20]);
   });
 });

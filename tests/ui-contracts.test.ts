@@ -277,4 +277,72 @@ describe("UI contracts (happy-dom)", () => {
 
     store.setState({ authenticated: false });
   });
+
+  it("preloads Excalifont on mount and converts pasted Mermaid diagrams while ignoring non-Mermaid or focused inputs", () => {
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const fontLoad = vi.fn().mockResolvedValue([]);
+    const origFontsDesc = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: {
+        load: fontLoad,
+        ready: Promise.resolve(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    try {
+      const store = createOwnerStore([makeBoard({ id: "brd_1", title: "Paste Test" })]);
+      const root = document.createElement("div");
+      document.body.appendChild(root);
+      mountApp(root, store);
+
+      expect(fontLoad).toHaveBeenCalledWith('16px "Excalifont"');
+
+      const dispatchPaste = (text: string) => {
+        const evt = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(evt, "clipboardData", {
+          value: { getData: () => text },
+        });
+        window.dispatchEvent(evt);
+        return evt;
+      };
+
+      // Plain text should not trigger Mermaid paste
+      const plainEvt = dispatchPaste("just regular clipboard text");
+      expect(plainEvt.defaultPrevented).toBe(false);
+      expect(store.state.board!.elements).toHaveLength(0);
+
+      // Focused title input should suppress Mermaid paste interception
+      const titleInput = root.querySelector(".title-input") as HTMLInputElement;
+      titleInput.focus();
+      const focusedEvt = dispatchPaste("flowchart LR\n  A --> B");
+      expect(focusedEvt.defaultPrevented).toBe(false);
+      expect(store.state.board!.elements).toHaveLength(0);
+      titleInput.blur();
+
+      // Fenced Mermaid flowchart paste converts to editable shapes
+      const flowEvt = dispatchPaste("```mermaid\nflowchart LR\n  Client --> Worker\n```");
+      expect(flowEvt.defaultPrevented).toBe(true);
+      expect(store.state.toast?.text).toBe("Pasted Mermaid flowchart");
+      expect(store.state.board!.elements.some((e) => e.label === "Client")).toBe(true);
+
+      // Sequence diagram paste converts to editable shapes
+      const seqEvt = dispatchPaste("sequenceDiagram\n  User->>API: Request");
+      expect(seqEvt.defaultPrevented).toBe(true);
+      expect(store.state.toast?.text).toBe("Pasted Mermaid sequence diagram");
+      expect(store.state.board!.elements.some((e) => e.id.startsWith("seq_User_top"))).toBe(true);
+
+      store.setState({ authenticated: false });
+    } finally {
+      if (origFontsDesc) {
+        Object.defineProperty(document, "fonts", origFontsDesc);
+      } else {
+        delete (document as unknown as { fonts?: unknown }).fonts;
+      }
+    }
+  });
 });

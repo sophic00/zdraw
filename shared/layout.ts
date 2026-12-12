@@ -3,6 +3,7 @@ import {
   type CanvasElement,
   createElement,
   estimateTextDimensions,
+  type FontFamily,
   SKETCH_DEFAULTS,
 } from "./schema";
 
@@ -31,7 +32,7 @@ export interface LayoutDiagramInput {
   style?: "sketch" | "crisp";
 }
 
-function measureNodeSize(node: LayoutNodeInput, fontFamily: "hand" | "sans" = "hand"): { width: number; height: number } {
+function measureNodeSize(node: LayoutNodeInput, fontFamily: FontFamily = "hand"): { width: number; height: number } {
   const { width: tw, height: th } = estimateTextDimensions(node.label, 16, fontFamily);
   const shape = node.type ?? "rectangle";
   if (shape === "diamond") {

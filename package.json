@@ -9,6 +9,7 @@
     "deploy": "vite build && wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "check": "pnpm typecheck && pnpm test",
     "fuzz:ui": "node scripts/run-fuzz-ui.mjs"
   },
   "dependencies": {
