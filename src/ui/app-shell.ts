@@ -148,24 +148,7 @@ export function mountApp(root: HTMLElement, store: Store): void {
         });
     });
 
-    const syncLabel =
-      st.wsStatus === "live"
-        ? "Live"
-        : st.wsStatus === "reconnecting"
-          ? "Syncing"
-          : "Offline";
-
-    const topLeft = h(
-      "div",
-      { className: "island pill" },
-      titleInput,
-      h(
-        "div",
-        { className: "sync-badge", title: `WebSocket: ${syncLabel}` },
-        h("span", { className: `sync-dot ${st.wsStatus}` }),
-        h("span", { className: "sync-text" }, syncLabel),
-      ),
-    );
+    const topLeft = h("div", { className: "board-title" }, titleInput);
 
     const topRight = h(
       "div",

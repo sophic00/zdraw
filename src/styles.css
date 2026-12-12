@@ -239,6 +239,14 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
+.board-title {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .title-input {
   border: 1px solid transparent;
   background: transparent;
@@ -259,30 +267,6 @@ textarea:focus-visible {
   outline: none;
   border-color: var(--accent);
   background: var(--surface);
-}
-
-.sync-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--muted);
-  padding: 0 8px 0 4px;
-}
-
-.sync-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--muted);
-}
-
-.sync-dot.live {
-  background: var(--success);
-}
-
-.sync-dot.reconnecting {
-  background: #d97706;
 }
 
 .divider-v {
@@ -931,11 +915,6 @@ textarea:focus-visible {
     padding: 4px 5px;
   }
 
-  .sync-badge {
-    padding: 0 4px 0 2px;
-  }
-
-  .sync-text,
   .btn-label-hide-sm {
     display: none;
   }
