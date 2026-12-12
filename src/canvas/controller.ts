@@ -14,6 +14,7 @@ import {
   type CanvasElement,
   createElement,
   estimateTextDimensions,
+  fitTextBox,
   newElementId,
   type Point,
 } from "../../shared/schema";
@@ -36,6 +37,7 @@ type DragSession =
       handle: HandleId;
       startWorld: Point;
       initialBounds: RectBounds;
+      initialFontSize?: number;
     }
   | {
       kind: "arrow-handle";
@@ -266,6 +268,7 @@ export class CanvasController {
                 handle,
                 startWorld: world,
                 initialBounds: { x: sel.x, y: sel.y, width: sel.width, height: sel.height },
+                initialFontSize: sel.type === "text" ? sel.fontSize : undefined,
               };
               return;
             }
@@ -478,6 +481,22 @@ export class CanvasController {
           const nh = Math.max(24, b.height - dy);
           y = b.y + (b.height - nh);
           h = nh;
+        }
+        const target = this.store.state.board?.elements.find((el) => el.id === d.id);
+        if (target?.type === "text" && d.initialFontSize !== undefined) {
+          const hasH = d.handle.includes("e") || d.handle.includes("w");
+          const hasV = d.handle.includes("n") || d.handle.includes("s");
+          const sx = w / Math.max(1, b.width);
+          const sy = h / Math.max(1, b.height);
+          const scale = hasH && hasV ? Math.max(sx, sy) : hasH ? sx : sy;
+          const fit = fitTextBox(target.text, d.initialFontSize * scale, target.fontFamily);
+          const nx = d.handle.includes("w") ? b.x + b.width - fit.width : b.x;
+          const ny = d.handle.includes("n") ? b.y + b.height - fit.height : b.y;
+          this.store.commitOps(
+            [{ op: "patch", id: d.id, changes: { x: Math.round(nx), y: Math.round(ny), ...fit } }],
+            false,
+          );
+          return;
         }
         this.store.commitOps(
           [{ op: "patch", id: d.id, changes: { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) } }],

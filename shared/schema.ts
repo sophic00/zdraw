@@ -222,6 +222,28 @@ export function estimateTextDimensions(
   return { width, height };
 }
 
+export const TEXT_SIZE_PRESETS = [
+  { label: "S", size: 15 },
+  { label: "M", size: 20 },
+  { label: "L", size: 28 },
+  { label: "XL", size: 40 },
+] as const;
+
+export function clampFontSize(size: number): number {
+  return Math.min(96, Math.max(8, Math.round(size)));
+}
+
+/** Font size + box that exactly fits `text` at that size. */
+export function fitTextBox(
+  text: string,
+  fontSize: number,
+  fontFamily: FontFamily,
+): { fontSize: number; width: number; height: number } {
+  const fs = clampFontSize(fontSize);
+  const dims = estimateTextDimensions(text, fs, fontFamily);
+  return { fontSize: fs, width: dims.width, height: dims.height };
+}
+
 export function newElementId(prefix = "el"): string {
   return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
 }

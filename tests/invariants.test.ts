@@ -4,7 +4,12 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { layoutDiagram } from "../shared/layout";
 import { parseMermaidSequence, parseMermaidToShapes } from "../shared/mermaid";
-import { createElement, migrateLegacyElementStyle, SKETCH_DEFAULTS } from "../shared/schema";
+import {
+  createElement,
+  fitTextBox,
+  migrateLegacyElementStyle,
+  SKETCH_DEFAULTS,
+} from "../shared/schema";
 import { getCanvasBg, getSurfaceBg, PELE_THEME_VARS } from "../shared/theme";
 import { Store } from "../src/state";
 
@@ -139,5 +144,15 @@ describe("repo invariants", () => {
       element: explicitMono,
       changed: false,
     });
+  });
+
+  it("clamps font sizes in fitTextBox and scales bounding box dimensions monotonically", () => {
+    expect(fitTextBox("hi", 200, "hand").fontSize).toBe(96);
+    expect(fitTextBox("hi", 1, "hand").fontSize).toBe(8);
+
+    const small = fitTextBox("Hello", 15, "hand");
+    const large = fitTextBox("Hello", 40, "hand");
+    expect(large.width).toBeGreaterThan(small.width);
+    expect(large.height).toBeGreaterThan(small.height);
   });
 });

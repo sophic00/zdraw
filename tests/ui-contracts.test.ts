@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createElement, type BoardSnapshot, type BoardSummary } from "../shared/schema";
+import {
+  createElement,
+  estimateTextDimensions,
+  type BoardSnapshot,
+  type BoardSummary,
+} from "../shared/schema";
 import { api } from "../src/api";
 import { Store } from "../src/state";
 import { mountApp } from "../src/ui/app-shell";
@@ -373,6 +378,49 @@ describe("UI contracts (happy-dom)", () => {
     expect(evt.defaultPrevented).toBe(true);
     expect(editor).not.toBeNull();
     expect(document.activeElement).toBe(editor);
+
+    store.setState({ authenticated: false });
+  });
+
+  it("updates text fontSize, refits box dimensions, and updates text align from the inspector", () => {
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const textEl = createElement({
+      id: "txt_1",
+      type: "text",
+      text: "Hello",
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+    });
+    const store = createOwnerStore([
+      makeBoard({ id: "brd_1", title: "Inspector Text", elements: [textEl] }),
+    ]);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    mountApp(root, store);
+
+    store.setState({ selectedIds: new Set(["txt_1"]) });
+    expect(root.querySelector('[aria-label="Fill None"]')).toBeNull();
+
+    const sizeBtn = root.querySelector('[aria-label="Font size 28"]') as HTMLButtonElement | null;
+    expect(sizeBtn).not.toBeNull();
+    sizeBtn!.click();
+
+    const resized = store.state.board!.elements.find((e) => e.id === "txt_1")!;
+    expect(resized.fontSize).toBe(28);
+    const expectedDims = estimateTextDimensions("Hello", 28, resized.fontFamily);
+    expect(resized.width).toBe(expectedDims.width);
+    expect(resized.height).toBe(expectedDims.height);
+
+    const alignBtn = root.querySelector('[aria-label="Align center"]') as HTMLButtonElement | null;
+    expect(alignBtn).not.toBeNull();
+    alignBtn!.click();
+
+    const aligned = store.state.board!.elements.find((e) => e.id === "txt_1")!;
+    expect(aligned.type === "text" && aligned.align).toBe("center");
 
     store.setState({ authenticated: false });
   });

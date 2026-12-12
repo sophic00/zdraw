@@ -1,11 +1,14 @@
 import { parseMermaidToShapes } from "../../shared/mermaid";
 import {
   FILL_PALETTE,
+  fitTextBox,
   INK_PALETTE,
   SKETCH_DEFAULTS,
+  TEXT_SIZE_PRESETS,
   type CanvasElement,
   type FillStyle,
   type FontFamily,
+  type TextAlign,
 } from "../../shared/schema";
 import { CanvasController } from "../canvas/controller";
 import { CanvasRenderer } from "../canvas/renderer";
@@ -429,10 +432,19 @@ function renderInspector(
   const patchAll = (changes: Record<string, unknown>) => {
     store.commitOps(ids.map((id) => ({ op: "patch", id, changes })));
   };
+  const patchEach = (fn: (el: CanvasElement) => Record<string, unknown> | null) => {
+    const ops = selected.flatMap((el) => {
+      const changes = fn(el);
+      return changes ? [{ op: "patch" as const, id: el.id, changes }] : [];
+    });
+    if (ops.length > 0) store.commitOps(ops);
+  };
 
   const allMermaid = selected.every((s) => s.type === "mermaid");
   const singleMermaid = selected.length === 1 && first.type === "mermaid" ? first : null;
   const canConvertMermaid = singleMermaid ? parseMermaidToShapes(singleMermaid.code).ok : false;
+  const hasText = selected.some((el) => el.type === "text" || (el.label ?? "").trim() !== "");
+  const allText = selected.every((el) => el.type === "text");
 
   return h(
     "aside",
@@ -486,6 +498,7 @@ function renderInspector(
         ),
       ),
     !allMermaid &&
+      !allText &&
       h(
         "div",
         { className: "insp-section" },
@@ -531,6 +544,7 @@ function renderInspector(
         ),
       ),
     !allMermaid &&
+      !allText &&
       h(
         "div",
         { className: "insp-section" },
@@ -598,13 +612,68 @@ function renderInspector(
                 className: `seg-btn${first.fontFamily === opt.value ? " active" : ""}`,
                 onClick: () => {
                   store.setState({ defaults: { ...store.state.defaults, fontFamily: opt.value } });
-                  patchAll({ fontFamily: opt.value });
+                  patchEach((el) =>
+                    el.type === "text"
+                      ? { fontFamily: opt.value, ...fitTextBox(el.text, el.fontSize, opt.value) }
+                      : { fontFamily: opt.value },
+                  );
                 },
               },
               opt.label,
             ),
           ),
         ),
+      ),
+    !allMermaid &&
+      hasText &&
+      h(
+        "div",
+        { className: "insp-section" },
+        h("span", { className: "insp-label" }, "Text size"),
+        h(
+          "div",
+          { className: "seg-group" },
+          ...TEXT_SIZE_PRESETS.map((p) =>
+            h(
+              "button",
+              {
+                className: `seg-btn${first.fontSize === p.size ? " active" : ""}`,
+                "aria-label": `Font size ${p.size}`,
+                title: `${p.size}px`,
+                onClick: () =>
+                  patchEach((el) =>
+                    el.type === "text"
+                      ? { x: el.x, y: el.y, ...fitTextBox(el.text, p.size, el.fontFamily) }
+                      : { fontSize: p.size },
+                  ),
+              },
+              p.label,
+            ),
+          ),
+        ),
+        allText && h("span", { className: "insp-label" }, "Align"),
+        allText &&
+          h(
+            "div",
+            { className: "seg-group" },
+            ...(
+              [
+                { label: "Left", value: "left" },
+                { label: "Center", value: "center" },
+                { label: "Right", value: "right" },
+              ] as Array<{ label: string; value: TextAlign }>
+            ).map((opt) =>
+              h(
+                "button",
+                {
+                  className: `seg-btn${first.type === "text" && first.align === opt.value ? " active" : ""}`,
+                  "aria-label": `Align ${opt.value}`,
+                  onClick: () => patchAll({ align: opt.value }),
+                },
+                opt.label,
+              ),
+            ),
+          ),
       ),
     first.type === "arrow" &&
       h(
