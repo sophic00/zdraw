@@ -550,6 +550,7 @@ textarea:focus-visible {
   transform: translate(-50%, -50%);
   text-align: center;
   pointer-events: none;
+  font-family: var(--font-hand);
   color: var(--muted);
   z-index: 5;
   max-width: 360px;
