@@ -10,6 +10,7 @@ import {
 import type { Env } from "./env";
 
 const CURRENT_STYLE_VERSION = "2";
+const DIRECTORY_SYNC_INTERVAL_MS = 15_000;
 
 interface SocketAttachment {
   role: "owner" | "viewer";
@@ -28,6 +29,8 @@ type ElementRow = {
 };
 
 export class BoardDO extends DurableObject<Env> {
+  private lastDirectorySyncAt = 0;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.ctx.storage.sql.exec(`
@@ -42,6 +45,9 @@ export class BoardDO extends DurableObject<Env> {
       );
       CREATE INDEX IF NOT EXISTS idx_elements_z ON elements(z_index, id);
     `);
+    this.ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'),
+    );
   }
 
   private readMetaMap(): Map<string, string> {
@@ -150,6 +156,7 @@ export class BoardDO extends DurableObject<Env> {
       createdAt: snapshot.createdAt,
       updatedAt: snapshot.updatedAt,
     });
+    this.lastDirectorySyncAt = Date.now();
   }
 
   private broadcast(payload: unknown, excludeClientId?: string): void {
@@ -165,10 +172,6 @@ export class BoardDO extends DurableObject<Env> {
         // Ignore stale socket
       }
     }
-  }
-
-  async exists(): Promise<boolean> {
-    return this.readMetaMap().has("id");
   }
 
   async initBoard(
@@ -214,27 +217,19 @@ export class BoardDO extends DurableObject<Env> {
     ops: BoardOp[],
     source: "user" | "agent",
     clientId?: string,
-    boardIdHint?: string,
-  ): Promise<BoardSnapshot> {
-    let snapshot = this.readSnapshotSync();
+  ): Promise<BoardSnapshot | null> {
+    const snapshot = this.readSnapshotSync();
     if (!snapshot) {
-      if (!boardIdHint) {
-        throw new Error("Board not initialized");
-      }
-      snapshot = await this.initBoard(boardIdHint, "Untitled Board");
+      return null;
     }
 
-    const next = applyOps(
-      {
-        title: snapshot.title,
-        background: snapshot.background,
-        elements: snapshot.elements,
-      },
-      ops,
-    );
+    const next = applyOps(snapshot, ops);
 
     const nextVersion = snapshot.version + 1;
     const now = Date.now();
+
+    const prevMap = new Map(snapshot.elements.map((el) => [el.id, el]));
+    const nextMap = new Map(next.elements.map((el) => [el.id, el]));
 
     this.ctx.storage.transactionSync(() => {
       this.writeMeta({
@@ -243,13 +238,28 @@ export class BoardDO extends DurableObject<Env> {
         version: String(nextVersion),
         updatedAt: String(now),
       });
-      this.ctx.storage.sql.exec("DELETE FROM elements");
-      for (const el of next.elements) {
+
+      if (next.elements.length === 0 && prevMap.size > 0) {
+        this.ctx.storage.sql.exec("DELETE FROM elements");
+        return;
+      }
+
+      for (const id of prevMap.keys()) {
+        if (!nextMap.has(id)) {
+          this.ctx.storage.sql.exec("DELETE FROM elements WHERE id = ?", id);
+        }
+      }
+
+      for (const [id, el] of nextMap.entries()) {
+        const prev = prevMap.get(id);
+        if (prev === el) continue;
+        const data = JSON.stringify(el);
+        if (prev && JSON.stringify(prev) === data) continue;
         this.ctx.storage.sql.exec(
-          "INSERT INTO elements (id, z_index, data) VALUES (?, ?, ?)",
+          "INSERT INTO elements (id, z_index, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET z_index = excluded.z_index, data = excluded.data",
           el.id,
           el.zIndex,
-          JSON.stringify(el),
+          data,
         );
       }
     });
@@ -263,7 +273,11 @@ export class BoardDO extends DurableObject<Env> {
       elements: next.elements,
     };
 
-    await this.syncDirectory(updated);
+    const metaChanged =
+      updated.title !== snapshot.title || updated.elements.length !== snapshot.elements.length;
+    if (metaChanged || now - this.lastDirectorySyncAt >= DIRECTORY_SYNC_INTERVAL_MS) {
+      await this.syncDirectory(updated);
+    }
 
     this.broadcast(
       {
@@ -296,12 +310,29 @@ export class BoardDO extends DurableObject<Env> {
       updatedAt: now,
     };
     await this.syncDirectory(updated);
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (att?.role === "viewer") {
+        try {
+          ws.close(1008, token ? "Share link rotated" : "Share link revoked");
+        } catch {
+          // Already closed
+        }
+      }
+    }
     return updated;
   }
 
-  async destroyBoard(): Promise<void> {
+  async destroyBoard(fallbackBoardId?: string): Promise<boolean> {
     const meta = this.readMetaMap();
     const id = meta.get("id");
+    if (!id) {
+      if (fallbackBoardId) {
+        const dirId = this.env.BOARD_DIRECTORY.idFromName("global");
+        await this.env.BOARD_DIRECTORY.get(dirId).deleteBoard(fallbackBoardId);
+      }
+      return false;
+    }
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.close(1000, "Board deleted");
@@ -311,10 +342,9 @@ export class BoardDO extends DurableObject<Env> {
       this.ctx.storage.sql.exec("DELETE FROM elements");
       this.ctx.storage.sql.exec("DELETE FROM meta");
     });
-    if (id) {
-      const dirId = this.env.BOARD_DIRECTORY.idFromName("global");
-      await this.env.BOARD_DIRECTORY.get(dirId).deleteBoard(id);
-    }
+    const dirId = this.env.BOARD_DIRECTORY.idFromName("global");
+    await this.env.BOARD_DIRECTORY.get(dirId).deleteBoard(id);
+    return true;
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -394,6 +424,10 @@ export class BoardDO extends DurableObject<Env> {
       }
 
       const updated = await this.applyMutation(ops, "user", att.clientId);
+      if (!updated) {
+        ws.send(JSON.stringify({ type: "error", message: "Board not found" }));
+        return;
+      }
       ws.send(JSON.stringify({ type: "ack", version: updated.version }));
     }
   }
@@ -405,6 +439,14 @@ export class BoardDO extends DurableObject<Env> {
   ): Promise<void> {
     try {
       ws.close(code, reason);
+    } catch {
+      // Already closed
+    }
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    try {
+      ws.close(1011, "WebSocket error");
     } catch {
       // Already closed
     }

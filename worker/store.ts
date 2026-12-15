@@ -72,33 +72,18 @@ export function createWorkerBoardStore(env: Env): BoardStore {
 
     async applyOps(boardId, ops, source, clientId) {
       const stub = getBoardStub(boardId);
-      if (!(await stub.exists())) {
-        return null;
-      }
-      return BoardSnapshotSchema.parse(await stub.applyMutation(ops, source, clientId, boardId));
+      return parseNullableSnapshot(await stub.applyMutation(ops, source, clientId));
     },
 
     async deleteBoard(boardId) {
       const stub = getBoardStub(boardId);
-      if (!(await stub.exists())) {
-        await getDirectory().deleteBoard(boardId);
-        return false;
-      }
-      await stub.destroyBoard();
-      return true;
+      return stub.destroyBoard(boardId);
     },
 
     async setShareToken(boardId, enabled) {
       const stub = getBoardStub(boardId);
-      if (!(await stub.exists())) {
-        return null;
-      }
       const token = enabled ? generateShareToken() : null;
       return parseNullableSnapshot(await stub.setShareToken(token));
-    },
-
-    async resolveShareToken(shareToken) {
-      return getDirectory().resolveShareToken(shareToken);
     },
 
     async getSessionEpoch() {
@@ -107,6 +92,10 @@ export function createWorkerBoardStore(env: Env): BoardStore {
 
     async bumpSessionEpoch() {
       return getDirectory().bumpSessionEpoch();
+    },
+
+    async resolveShareToken(shareToken) {
+      return getDirectory().resolveShareToken(shareToken);
     },
 
     async getBoardByShareToken(shareToken) {
