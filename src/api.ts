@@ -128,6 +128,8 @@ export type SocketEvent =
       title?: string;
       background?: BackgroundStyle;
     }
+  | { type: "ack"; version: number }
+  | { type: "closed"; code: number; reason: string }
   | { type: "error"; message: string };
 
 export class BoardSocket {
@@ -164,7 +166,12 @@ export class BoardSocket {
       if (typeof evt.data !== "string") return;
       try {
         const msg = JSON.parse(evt.data) as SocketEvent;
-        if (msg.type === "snapshot" || msg.type === "ops" || msg.type === "error") {
+        if (
+          msg.type === "snapshot" ||
+          msg.type === "ops" ||
+          msg.type === "ack" ||
+          msg.type === "error"
+        ) {
           this.onEvent(msg);
         }
       } catch {
@@ -172,11 +179,17 @@ export class BoardSocket {
       }
     });
 
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (evt) => {
       this.stopPing();
       this.ws = null;
       if (this.closedByUser) {
         this.onEvent({ type: "status", status: "offline" });
+        return;
+      }
+      if (evt.code === 1008 || (evt.code === 1000 && evt.reason === "Board deleted")) {
+        this.closedByUser = true;
+        this.onEvent({ type: "status", status: "offline" });
+        this.onEvent({ type: "closed", code: evt.code, reason: evt.reason });
         return;
       }
       const delay = Math.min(8000, 500 * 2 ** Math.min(4, this.attempt++));

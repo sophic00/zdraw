@@ -557,4 +557,62 @@ describe("UI contracts (happy-dom)", () => {
     expect(clean).not.toMatch(/on(?:load|error|click)=/i);
     expect(clean).not.toMatch(/javascript:/i);
   });
+
+  it("replays queued offline/pending ops on WebSocket reconnect snapshot", async () => {
+    const sentPayloads: string[] = [];
+
+    class MockWebSocket {
+      static OPEN = 1;
+      readyState = 1;
+      private listeners = new Map<string, EventListener[]>();
+      constructor(_url: string) {
+        sockets.push(this);
+      }
+      addEventListener(type: string, cb: EventListener) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(cb);
+        this.listeners.set(type, list);
+      }
+      dispatchEvent(evt: Event): boolean {
+        for (const cb of this.listeners.get(evt.type) ?? []) cb(evt);
+        return true;
+      }
+      send(data: string) {
+        sentPayloads.push(data);
+      }
+      close() {}
+    }
+
+    const sockets: MockWebSocket[] = [];
+
+    const origWs = globalThis.WebSocket;
+    (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket =
+      MockWebSocket as unknown as typeof WebSocket;
+
+    try {
+      const baseBoard = makeBoard({ id: "brd_ws", title: "Sync" });
+      const store = createOwnerStore([baseBoard]);
+      await store.openBoard("brd_ws", baseBoard);
+
+      const ws = sockets[0]!;
+      ws.dispatchEvent(new Event("open"));
+
+      const el = createElement({ id: "local_1", type: "rectangle", x: 10, y: 10 });
+      store.commitOps([{ op: "upsert", elements: [el] }]);
+      expect(sentPayloads.length).toBe(1);
+
+      // Simulate reconnect snapshot that does NOT include local_1 yet -> should replay local_1
+      const serverSnapshot = makeBoard({ id: "brd_ws", title: "Sync", version: 2, elements: [] });
+      ws.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({ type: "snapshot", board: serverSnapshot }),
+        }),
+      );
+
+      expect(store.state.board!.elements.some((e) => e.id === "local_1")).toBe(true);
+      expect(sentPayloads.length).toBe(2);
+    } finally {
+      (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket = origWs;
+    }
+  });
 });

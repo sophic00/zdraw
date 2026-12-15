@@ -80,6 +80,7 @@ export class Store {
   private listeners = new Set<() => void>();
   private socket: BoardSocket | null = null;
   private toastTimer: number | null = null;
+  private pendingOpsQueue: BoardOp[][] = [];
 
   state: AppState = {
     authChecked: false,
@@ -166,6 +167,7 @@ export class Store {
   }
 
   private async loadShareRoute(shareToken: string): Promise<void> {
+    this.pendingOpsQueue = [];
     try {
       const { board } = await api.getSharedBoard(shareToken);
       this.setState({
@@ -199,6 +201,7 @@ export class Store {
   async logout(): Promise<void> {
     this.socket?.close();
     this.socket = null;
+    this.pendingOpsQueue = [];
     await api.logout();
     this.setState({
       authenticated: false,
@@ -258,6 +261,7 @@ export class Store {
     url.searchParams.set("board", board.id);
     window.history.replaceState(null, "", url.toString());
 
+    this.pendingOpsQueue = [];
     this.setState({
       board,
       selectedIds: new Set(),
@@ -279,13 +283,62 @@ export class Store {
         this.setState({ wsStatus: evt.status });
         return;
       }
+      if (evt.type === "ack") {
+        this.pendingOpsQueue.shift();
+        if (this.state.board && evt.version > this.state.board.version) {
+          this.setState({
+            board: { ...this.state.board, version: evt.version },
+          });
+        }
+        return;
+      }
+      if (evt.type === "closed") {
+        this.pendingOpsQueue = [];
+        if (this.state.mode === "share" && evt.code === 1008) {
+          this.setState({
+            board: null,
+            error: evt.reason || "Share link is no longer active",
+            wsStatus: "offline",
+          });
+        } else if (this.state.mode === "owner" && evt.reason === "Board deleted") {
+          this.showToast("Board was deleted");
+        }
+        return;
+      }
       if (evt.type === "error") {
         this.showToast(evt.message);
         return;
       }
       if (evt.type === "snapshot") {
         const wasEmpty = !this.state.board || this.state.board.elements.length === 0;
-        this.setState({ board: evt.board });
+        if (this.state.mode === "owner" && this.pendingOpsQueue.length > 0) {
+          const queued = this.pendingOpsQueue.flat();
+          const replayed = applyOps(evt.board, queued);
+          const merged: BoardSnapshot = {
+            ...evt.board,
+            ...replayed,
+          };
+          const resent = sock.sendOps(queued);
+          this.pendingOpsQueue = resent ? [queued] : [];
+          if (!resent) {
+            void api.applyOps(merged.id, queued, this.clientId).catch((err) => {
+              this.showToast(err instanceof Error ? err.message : "Sync failed");
+            });
+          }
+          this.setState({ board: merged });
+          if (wasEmpty && merged.elements.length > 0) {
+            this.fitToContent();
+          }
+          return;
+        }
+        const diverged =
+          this.state.board !== null &&
+          this.state.board.id === evt.board.id &&
+          JSON.stringify(this.state.board.elements) !== JSON.stringify(evt.board.elements);
+        this.setState({
+          board: evt.board,
+          ...(diverged ? { undoStack: [], redoStack: [] } : {}),
+        });
         if (wasEmpty && evt.board.elements.length > 0) {
           this.fitToContent();
         }
@@ -326,40 +379,53 @@ export class Store {
   commitOps(ops: BoardOp[], recordUndo = true, undoBeforeElements?: readonly CanvasElement[]): void {
     if (this.state.mode !== "owner" || !this.state.board || ops.length === 0) return;
 
-    const beforeElements = this.state.board.elements;
-    const nextSlice = applyOps(
-      {
-        title: this.state.board.title,
-        background: this.state.board.background,
-        elements: beforeElements,
-      },
-      ops,
-    );
+    const beforeBoard = this.state.board;
+    const nextSlice = applyOps(beforeBoard, ops);
 
-    const inverse = recordUndo ? computeInverseOps(undoBeforeElements ?? beforeElements, ops) : [];
+    const inverse = recordUndo
+      ? computeInverseOps(undoBeforeElements ?? beforeBoard.elements, ops)
+      : [];
     const shouldRecord = recordUndo && (undoBeforeElements === undefined || inverse.length > 0);
     const undoStack = shouldRecord
       ? [...this.state.undoStack.slice(-79), { forward: ops, inverse }]
       : this.state.undoStack;
 
+    const now = Date.now();
+    const updatedBoard: BoardSnapshot = {
+      ...beforeBoard,
+      ...nextSlice,
+      version: beforeBoard.version + 1,
+      updatedAt: now,
+    };
+    const nextBoards = this.state.boards.map((b) =>
+      b.id === updatedBoard.id
+        ? {
+            ...b,
+            title: updatedBoard.title,
+            elementCount: updatedBoard.elements.length,
+            updatedAt: now,
+          }
+        : b,
+    );
+
     this.setState({
-      board: {
-        ...this.state.board,
-        title: nextSlice.title,
-        background: nextSlice.background,
-        elements: nextSlice.elements,
-        version: this.state.board.version + 1,
-        updatedAt: Date.now(),
-      },
+      board: updatedBoard,
+      boards: nextBoards,
       undoStack,
       redoStack: shouldRecord ? [] : this.state.redoStack,
     });
 
-    const sent = this.socket?.sendOps(ops) ?? false;
-    if (!sent) {
-      void api.applyOps(this.state.board.id, ops, this.clientId).catch((err) => {
-        this.showToast(err instanceof Error ? err.message : "Sync failed");
-      });
+    this.pendingOpsQueue.push(ops);
+    if (!this.socket?.sendOps(ops)) {
+      void api
+        .applyOps(updatedBoard.id, ops, this.clientId)
+        .catch((err) => {
+          this.showToast(err instanceof Error ? err.message : "Sync failed");
+        })
+        .finally(() => {
+          const idx = this.pendingOpsQueue.indexOf(ops);
+          if (idx !== -1) this.pendingOpsQueue.splice(idx, 1);
+        });
     }
   }
 
