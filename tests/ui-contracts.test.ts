@@ -558,6 +558,109 @@ describe("UI contracts (happy-dom)", () => {
     expect(clean).not.toMatch(/javascript:/i);
   });
 
+  it("batches drag ops until pointerup, scales freedraw points on resize, preserves HUD DOM nodes across pan/zoom, and avoids duplicate title PATCH", () => {
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [] });
+    const patchBoardSpy = vi.spyOn(api, "patchBoard").mockResolvedValue({ board: makeBoard() });
+    const applyOpsSpy = vi.spyOn(api, "applyOps").mockResolvedValue({
+      board: makeBoard({ version: 2, updatedAt: 3000 }),
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const rectEl = createElement({
+      id: "rect_1",
+      type: "rectangle",
+      x: 100,
+      y: 100,
+      width: 100,
+      height: 60,
+    });
+    const freeEl = createElement({
+      id: "free_1",
+      type: "freedraw",
+      x: 300,
+      y: 100,
+      width: 100,
+      height: 50,
+      points: [
+        [0, 0],
+        [100, 50],
+      ],
+    });
+    const store = createOwnerStore([
+      makeBoard({ id: "brd_1", title: "Perf Board", elements: [rectEl, freeEl] }),
+    ]);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    mountApp(root, store);
+
+    const titleInput = root.querySelector(".title-input") as HTMLInputElement;
+    const toolRail = root.querySelector(".tool-rail") as HTMLElement;
+    expect(titleInput).not.toBeNull();
+    expect(toolRail).not.toBeNull();
+
+    // Panning/zooming must NOT tear down titleInput or toolRail DOM nodes
+    store.setState({ camera: { x: 40, y: 25, zoom: 1.5 } });
+    expect(root.querySelector(".title-input")).toBe(titleInput);
+    expect(root.querySelector(".tool-rail")).toBe(toolRail);
+    expect(root.querySelector(".zoom-label")?.textContent).toBe("150%");
+
+    store.setState({ wsStatus: "reconnecting" });
+    expect(root.querySelector(".sync-pill.sync-reconnecting")?.textContent).toContain("Reconnecting");
+
+    // Title rename commits via set_meta without calling api.patchBoard
+    titleInput.value = "Renamed Board";
+    titleInput.dispatchEvent(new Event("change"));
+    expect(store.state.board!.title).toBe("Renamed Board");
+    expect(patchBoardSpy).not.toHaveBeenCalled();
+
+    const canvas = root.querySelector("canvas") as HTMLCanvasElement;
+    canvas.setPointerCapture = vi.fn();
+    canvas.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+      right: 800,
+      bottom: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    store.setState({ camera: { x: 0, y: 0, zoom: 1 }, selectedIds: new Set(["rect_1"]), tool: "select" });
+    applyOpsSpy.mockClear();
+
+    // Multiple pointermove frames should NOT call api.applyOps until pointerup
+    canvas.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 150, clientY: 130, bubbles: true }));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 170, clientY: 140, bubbles: true }));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 190, clientY: 150, bubbles: true }));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 210, clientY: 160, bubbles: true }));
+    expect(applyOpsSpy).toHaveBeenCalledTimes(0);
+
+    window.dispatchEvent(new PointerEvent("pointerup", { button: 0, clientX: 210, clientY: 160, bubbles: true }));
+    expect(applyOpsSpy).toHaveBeenCalledTimes(1);
+
+    // Resizing freedraw scales its points proportionally
+    store.setState({ selectedIds: new Set(["free_1"]), tool: "select" });
+    applyOpsSpy.mockClear();
+    // SE handle is at (300+100, 100+50) = (400, 150); drag to (500, 200) -> 2x width & height
+    canvas.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 400, clientY: 150, bubbles: true }));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 500, clientY: 200, bubbles: true }));
+    expect(applyOpsSpy).toHaveBeenCalledTimes(0);
+    window.dispatchEvent(new PointerEvent("pointerup", { button: 0, clientX: 500, clientY: 200, bubbles: true }));
+    expect(applyOpsSpy).toHaveBeenCalledTimes(1);
+
+    const resizedFree = store.state.board!.elements.find((e) => e.id === "free_1");
+    expect(resizedFree?.type).toBe("freedraw");
+    if (resizedFree?.type === "freedraw") {
+      expect(resizedFree.width).toBe(200);
+      expect(resizedFree.height).toBe(100);
+      expect(resizedFree.points[1]).toEqual([200, 100]);
+    }
+
+    store.setState({ authenticated: false });
+  });
+
   it("replays queued offline/pending ops on WebSocket reconnect snapshot", async () => {
     const sentPayloads: string[] = [];
 

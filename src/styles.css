@@ -243,8 +243,56 @@ textarea:focus-visible {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
+}
+
+.hud-slot {
+  display: contents;
+}
+
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.sync-pill.sync-live .sync-dot {
+  background: var(--success);
+}
+
+.sync-pill.sync-live .sync-label {
+  display: none;
+}
+
+.sync-pill.sync-live {
+  padding: 5px;
+}
+
+.sync-pill.sync-connecting .sync-dot,
+.sync-pill.sync-reconnecting .sync-dot {
+  background: #d97706;
+}
+
+.sync-pill.sync-offline .sync-dot {
+  background: var(--danger);
 }
 
 .top-actions {
@@ -944,6 +992,11 @@ textarea:focus-visible {
     max-width: 92px;
     font-size: 12px;
     padding: 4px 5px;
+  }
+
+  .sync-pill:not(.sync-live) {
+    padding: 3px 6px;
+    font-size: 10.5px;
   }
 
   .btn-label-hide-sm {
