@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyOps, type BoardOp } from "../shared/ops";
 import type { BoardSnapshot, BoardSummary, CanvasElement } from "../shared/schema";
+import { resetLoginRateLimiter } from "../worker/auth";
 import type { Env } from "../worker/env";
 import { handleWorkerRequest } from "../worker/router";
 import type { BoardStore } from "../worker/store";
@@ -8,6 +9,7 @@ import type { BoardStore } from "../worker/store";
 function createTestStore(): BoardStore {
   const boards = new Map<string, BoardSnapshot>();
   let seq = 1;
+  let sessionEpoch = 0;
 
   return {
     async listBoards(): Promise<BoardSummary[]> {
@@ -78,6 +80,13 @@ function createTestStore(): BoardStore {
         if (b.shareToken === token) return b;
       }
       return null;
+    },
+    async getSessionEpoch() {
+      return sessionEpoch;
+    },
+    async bumpSessionEpoch() {
+      sessionEpoch += 1;
+      return sessionEpoch;
     },
   };
 }
@@ -256,5 +265,113 @@ describe("Worker HTTP router", () => {
     expect(labels).toContain("Two");
     expect(labels).toContain("Three");
     expect(labels).toContain("Four");
+  });
+
+  it("handles malformed cookies without 500, revokes sessions on logout, enforces CSRF and rate limits, and sets security headers", async () => {
+    resetLoginRateLimiter();
+    const store = createTestStore();
+    const env = makeEnv("secret-123");
+
+    // Malformed percent-encoded cookie must not throw URIError / 500
+    const badCookieRes = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/auth/status", {
+        headers: { Cookie: "zdraw_session=%E0%A4%A" },
+      }),
+      env,
+      store,
+    );
+    expect(badCookieRes.status).toBe(200);
+    expect(await badCookieRes.json()).toEqual({ configured: true, authenticated: false });
+    expect(badCookieRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(badCookieRes.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(badCookieRes.headers.get("Referrer-Policy")).toBe("no-referrer");
+
+    const loginRes = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "1.2.3.4" },
+        body: JSON.stringify({ token: "secret-123" }),
+      }),
+      env,
+      store,
+    );
+    expect(loginRes.status).toBe(200);
+    const cookiePair = (loginRes.headers.get("Set-Cookie") ?? "").split(";")[0]!;
+
+    // Cross-origin and non-JSON cookie mutations must be blocked by CSRF check
+    const crossOriginRes = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/boards", {
+        method: "POST",
+        headers: {
+          Cookie: cookiePair,
+          Origin: "https://evil.example",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ title: "CSRF" }),
+      }),
+      env,
+      store,
+    );
+    expect(crossOriginRes.status).toBe(403);
+
+    const textPlainRes = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/boards", {
+        method: "POST",
+        headers: {
+          Cookie: cookiePair,
+          "Content-Type": "text/plain",
+        },
+        body: JSON.stringify({ title: "CSRF" }),
+      }),
+      env,
+      store,
+    );
+    expect(textPlainRes.status).toBe(403);
+
+    // Logout bumps session epoch -> old cookie is rejected server-side
+    const logoutRes = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/auth/logout", {
+        method: "POST",
+        headers: { Cookie: cookiePair },
+      }),
+      env,
+      store,
+    );
+    expect(logoutRes.status).toBe(200);
+
+    const afterLogoutRes = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/boards", {
+        headers: { Cookie: cookiePair },
+      }),
+      env,
+      store,
+    );
+    expect(afterLogoutRes.status).toBe(401);
+
+    // Login rate limiter returns 429 after 10 failures from the same IP
+    for (let i = 0; i < 10; i++) {
+      const bad = await handleWorkerRequest(
+        new Request("https://zdraw.example/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "9.8.7.6" },
+          body: JSON.stringify({ token: "wrong" }),
+        }),
+        env,
+        store,
+      );
+      expect(bad.status).toBe(401);
+    }
+    const throttled = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "9.8.7.6" },
+        body: JSON.stringify({ token: "secret-123" }),
+      }),
+      env,
+      store,
+    );
+    expect(throttled.status).toBe(429);
+    expect(throttled.headers.get("Retry-After")).toBeTruthy();
+    resetLoginRateLimiter();
   });
 });

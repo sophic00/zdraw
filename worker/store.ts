@@ -21,6 +21,8 @@ export interface BoardStore {
   setShareToken(boardId: string, enabled: boolean): Promise<BoardSnapshot | null>;
   getBoardByShareToken(shareToken: string): Promise<BoardSnapshot | null>;
   resolveShareToken(shareToken: string): Promise<string | null>;
+  getSessionEpoch?(): Promise<number>;
+  bumpSessionEpoch?(): Promise<number>;
 }
 
 function parseNullableSnapshot(raw: unknown): BoardSnapshot | null {
@@ -97,6 +99,14 @@ export function createWorkerBoardStore(env: Env): BoardStore {
 
     async resolveShareToken(shareToken) {
       return getDirectory().resolveShareToken(shareToken);
+    },
+
+    async getSessionEpoch() {
+      return getDirectory().getSessionEpoch();
+    },
+
+    async bumpSessionEpoch() {
+      return getDirectory().bumpSessionEpoch();
     },
 
     async getBoardByShareToken(shareToken) {

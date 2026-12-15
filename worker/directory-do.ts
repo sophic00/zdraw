@@ -35,7 +35,27 @@ export class BoardDirectoryDO extends DurableObject<Env> {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_boards_updated ON boards(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS auth_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
     `);
+  }
+
+  async getSessionEpoch(): Promise<number> {
+    const row = this.ctx.storage.sql
+      .exec<{ value: string }>("SELECT value FROM auth_meta WHERE key = 'sessionEpoch'")
+      .toArray()[0];
+    return Number(row?.value) || 0;
+  }
+
+  async bumpSessionEpoch(): Promise<number> {
+    const next = (await this.getSessionEpoch()) + 1;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO auth_meta (key, value) VALUES ('sessionEpoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      String(next),
+    );
+    return next;
   }
 
   async listBoards(): Promise<BoardSummary[]> {

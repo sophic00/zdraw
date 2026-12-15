@@ -5,9 +5,14 @@ import { BackgroundStyleSchema } from "../shared/schema";
 import {
   buildClearSessionCookie,
   buildSessionCookie,
+  checkLoginRateLimit,
+  clearLoginFailures,
   createSessionToken,
+  getOwnerAuthMethod,
   isAuthConfigured,
-  isOwnerAuthorized,
+  parseCookie,
+  recordLoginFailure,
+  SESSION_COOKIE_NAME,
   unauthorizedResponse,
   verifySecretToken,
 } from "./auth";
@@ -54,6 +59,56 @@ function badRequest(error: z.ZodError, fallback = "Invalid body"): Response {
   return Response.json({ error: error.issues[0]?.message ?? fallback }, { status: 400 });
 }
 
+function getClientIp(request: Request): string {
+  return (
+    request.headers.get("CF-Connecting-IP") ??
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
+    "local"
+  );
+}
+
+function checkSameOrigin(request: Request, url: URL): Response | null {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== url.origin) {
+    return Response.json({ error: "Cross-origin request forbidden" }, { status: 403 });
+  }
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
+  if (fetchSite === "cross-site") {
+    return Response.json({ error: "Cross-site request forbidden" }, { status: 403 });
+  }
+  return null;
+}
+
+function checkCookieCsrf(request: Request, url: URL, expectsJsonBody: boolean): Response | null {
+  const originErr = checkSameOrigin(request, url);
+  if (originErr) return originErr;
+  if (expectsJsonBody) {
+    const contentType = request.headers.get("Content-Type")?.toLowerCase() ?? "";
+    if (!contentType.includes("application/json")) {
+      return Response.json(
+        { error: "CSRF protection: JSON Content-Type required" },
+        { status: 403 },
+      );
+    }
+  }
+  return null;
+}
+
+function withSecurityHeaders(response: Response): Response {
+  if (response.status === 101 || response.webSocket) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("X-Frame-Options", "DENY");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function forwardBoardSocket(
   request: Request,
   env: Env,
@@ -73,8 +128,23 @@ export async function handleWorkerRequest(
   env: Env,
   store: BoardStore,
 ): Promise<Response> {
+  return withSecurityHeaders(await routeRequest(request, env, store));
+}
+
+async function routeRequest(
+  request: Request,
+  env: Env,
+  store: BoardStore,
+): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
+  const isMutating = request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS";
+
+  const authenticateOwner = async () => {
+    const hasCookie = parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME) !== null;
+    const epoch = hasCookie && store.getSessionEpoch ? await store.getSessionEpoch() : 0;
+    return getOwnerAuthMethod(request, env, epoch);
+  };
 
   if (path === "/api/health" && request.method === "GET") {
     return Response.json({ ok: true });
@@ -83,20 +153,36 @@ export async function handleWorkerRequest(
   if (path === "/api/auth/status" && request.method === "GET") {
     return Response.json({
       configured: isAuthConfigured(env),
-      authenticated: await isOwnerAuthorized(request, env),
+      authenticated: (await authenticateOwner()) !== null,
     });
   }
 
   if (path === "/api/auth/login" && request.method === "POST") {
+    const csrfErr = checkSameOrigin(request, url);
+    if (csrfErr) return csrfErr;
     if (!isAuthConfigured(env)) {
       return unauthorizedResponse(env);
+    }
+    const clientIp = getClientIp(request);
+    const rate = checkLoginRateLimit(clientIp);
+    if (!rate.allowed) {
+      return Response.json(
+        { error: "Too many failed login attempts. Try again later." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        },
+      );
     }
     const body = (await readJsonBody(request)) as { token?: unknown } | null;
     const token = typeof body?.token === "string" ? body.token.trim() : "";
     if (!token || !(await verifySecretToken(token, env))) {
+      recordLoginFailure(clientIp);
       return Response.json({ error: "Invalid access token" }, { status: 401 });
     }
-    const session = await createSessionToken(env.ZDRAW_TOKEN!);
+    clearLoginFailures(clientIp);
+    const epoch = store.getSessionEpoch ? await store.getSessionEpoch() : 0;
+    const session = await createSessionToken(env.ZDRAW_TOKEN!, epoch);
     return Response.json(
       { ok: true },
       {
@@ -108,6 +194,12 @@ export async function handleWorkerRequest(
   }
 
   if (path === "/api/auth/logout" && request.method === "POST") {
+    const csrfErr = checkSameOrigin(request, url);
+    if (csrfErr) return csrfErr;
+    const authMethod = await authenticateOwner();
+    if (authMethod !== null && store.bumpSessionEpoch) {
+      await store.bumpSessionEpoch();
+    }
     return Response.json(
       { ok: true },
       {
@@ -138,8 +230,13 @@ export async function handleWorkerRequest(
   }
 
   if (path === "/mcp") {
-    if (!(await isOwnerAuthorized(request, env))) {
+    const authMethod = await authenticateOwner();
+    if (!authMethod) {
       return unauthorizedResponse(env);
+    }
+    if (authMethod === "cookie" && isMutating) {
+      const csrfErr = checkCookieCsrf(request, url, true);
+      if (csrfErr) return csrfErr;
     }
     return handleMcpRequest(request, store);
   }
@@ -147,15 +244,25 @@ export async function handleWorkerRequest(
   // Owner WebSocket (auth required, role strictly forced to owner)
   const wsBoardMatch = path.match(/^\/ws\/boards\/([a-zA-Z0-9_-]+)$/);
   if (wsBoardMatch) {
-    if (!(await isOwnerAuthorized(request, env))) {
+    const authMethod = await authenticateOwner();
+    if (!authMethod) {
       return unauthorizedResponse(env);
+    }
+    if (authMethod === "cookie") {
+      const originErr = checkSameOrigin(request, url);
+      if (originErr) return originErr;
     }
     return forwardBoardSocket(request, env, wsBoardMatch[1]!, "owner");
   }
 
   if (path.startsWith("/api/")) {
-    if (!(await isOwnerAuthorized(request, env))) {
+    const authMethod = await authenticateOwner();
+    if (!authMethod) {
       return unauthorizedResponse(env);
+    }
+    if (authMethod === "cookie" && isMutating) {
+      const csrfErr = checkCookieCsrf(request, url, request.method !== "DELETE");
+      if (csrfErr) return csrfErr;
     }
 
     if (path === "/api/boards" && request.method === "GET") {
