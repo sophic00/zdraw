@@ -10,12 +10,12 @@ import {
   type RectBounds,
 } from "../../shared/geometry";
 import { extractMermaidFromClipboard } from "../../shared/mermaid";
+import { duplicateElements } from "../../shared/ops";
 import {
   type CanvasElement,
   createElement,
   estimateTextDimensions,
   fitTextBox,
-  newElementId,
   type Point,
 } from "../../shared/schema";
 import type { Store, ToolId } from "../state";
@@ -891,13 +891,8 @@ export class CanvasController {
   duplicateSelected(): void {
     const st = this.store.state;
     if (!st.board || st.selectedIds.size === 0) return;
-    const selected = st.board.elements.filter((e) => st.selectedIds.has(e.id));
-    const clones: CanvasElement[] = selected.map((el) => ({
-      ...el,
-      id: newElementId(el.type.slice(0, 4)),
-      x: el.x + 24,
-      y: el.y + 24,
-    }));
+    const clones = duplicateElements(st.board.elements, st.selectedIds, 24);
+    if (clones.length === 0) return;
     this.store.commitOps([{ op: "upsert", elements: clones }]);
     this.store.setState({ selectedIds: new Set(clones.map((c) => c.id)) });
   }

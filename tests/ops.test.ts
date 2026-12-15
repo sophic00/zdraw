@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOps, computeInverseOps, validatePatchOp } from "../shared/ops";
+import { applyOps, computeInverseOps, duplicateElements, validatePatchOp } from "../shared/ops";
 import { createElement } from "../shared/schema";
 
 describe("applyOps", () => {
@@ -114,6 +114,59 @@ describe("applyOps", () => {
       expect(ok.element.id).toBe("r1");
       expect(ok.element.type).toBe("rectangle");
       expect(ok.element.x).toBe(50);
+    }
+  });
+
+  it("duplicates selected elements with fresh seeds, remapped internal arrows, and baked external arrows", () => {
+    const n1 = createElement({ id: "n1", type: "rectangle", x: 0, y: 0, width: 100, height: 60 });
+    const n2 = createElement({ id: "n2", type: "rectangle", x: 200, y: 0, width: 100, height: 60 });
+    const n3 = createElement({ id: "n3", type: "rectangle", x: 400, y: 0, width: 100, height: 60 });
+    const internalArrow = createElement({
+      id: "arr_in",
+      type: "arrow",
+      x: 50,
+      y: 30,
+      points: [
+        [0, 0],
+        [200, 0],
+      ],
+      startId: "n1",
+      endId: "n2",
+    });
+    const mixedArrow = createElement({
+      id: "arr_ext",
+      type: "arrow",
+      x: 250,
+      y: 30,
+      points: [
+        [0, 0],
+        [200, 0],
+      ],
+      startId: "n2",
+      endId: "n3",
+    });
+
+    const clones = duplicateElements(
+      [n1, n2, n3, internalArrow, mixedArrow],
+      new Set(["n1", "n2", "arr_in", "arr_ext"]),
+      24,
+    );
+    expect(clones).toHaveLength(4);
+    const clonedN1 = clones.find((e) => e.x === 24 && e.type === "rectangle")!;
+    const clonedN2 = clones.find((e) => e.x === 224 && e.type === "rectangle")!;
+    expect(clonedN1.id).not.toBe("n1");
+    expect(clonedN1.seed).not.toBe(n1.seed);
+
+    const clonedIn = clones[2]!;
+    expect(clonedIn.type === "arrow" && clonedIn.startId).toBe(clonedN1.id);
+    expect(clonedIn.type === "arrow" && clonedIn.endId).toBe(clonedN2.id);
+
+    const clonedExt = clones[3]!;
+    expect(clonedExt.type === "arrow" && clonedExt.startId).toBe(clonedN2.id);
+    expect(clonedExt.type === "arrow" && clonedExt.endId).toBeUndefined();
+    if (clonedExt.type === "arrow") {
+      // Unbound external endpoint is baked with +24 offset near n3's left edge (~395 + 24)
+      expect(clonedExt.x + clonedExt.points[1]![0]).toBeGreaterThan(410);
     }
   });
 });

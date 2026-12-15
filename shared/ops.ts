@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { resolveArrowEndpoints } from "./geometry";
+import { buildElementMap, resolveArrowEndpoints } from "./geometry";
 import {
   BackgroundStyleSchema,
   type BackgroundStyle,
   type CanvasElement,
   CanvasElementSchema,
+  newElementId,
   type Point,
+  seedFromId,
 } from "./schema";
 
 export const UpsertOpSchema = z.object({
@@ -221,4 +223,82 @@ export function computeInverseOps(
     inverse.push({ op: "upsert", elements: toRestore });
   }
   return inverse;
+}
+
+/**
+ * Clones selected elements with fresh IDs and seeds, remapping internal
+ * arrow bindings and unbinding external arrow ends with shifted baked endpoints.
+ */
+export function duplicateElements(
+  allElements: readonly CanvasElement[],
+  selectedIds: ReadonlySet<string>,
+  offset = 24,
+): CanvasElement[] {
+  const elementMap = buildElementMap(allElements);
+  const selected = allElements.filter((e) => selectedIds.has(e.id));
+  if (selected.length === 0) return [];
+
+  const idMap = new Map<string, string>();
+  for (const el of selected) {
+    idMap.set(el.id, newElementId(el.type.slice(0, 4)));
+  }
+
+  return selected.map((el) => {
+    const newId = idMap.get(el.id)!;
+    const newSeed = seedFromId(newId);
+
+    if (el.type === "arrow") {
+      const startRemapped = el.startId ? idMap.get(el.startId) : undefined;
+      const endRemapped = el.endId ? idMap.get(el.endId) : undefined;
+      const hasExternalBinding =
+        (Boolean(el.startId) && !startRemapped) || (Boolean(el.endId) && !endRemapped);
+
+      if (hasExternalBinding && el.points.length <= 2) {
+        const { start, end } = resolveArrowEndpoints(el, elementMap);
+        return {
+          ...el,
+          id: newId,
+          seed: newSeed,
+          x: start[0] + offset,
+          y: start[1] + offset,
+          points: [
+            [0, 0],
+            [end[0] - start[0], end[1] - start[1]],
+          ],
+          startId: startRemapped,
+          endId: endRemapped,
+        };
+      }
+
+      return {
+        ...el,
+        id: newId,
+        seed: newSeed,
+        x: el.x + offset,
+        y: el.y + offset,
+        points: el.points.map(([px, py]) => [px, py] as Point),
+        startId: startRemapped,
+        endId: endRemapped,
+      };
+    }
+
+    if (el.type === "freedraw") {
+      return {
+        ...el,
+        id: newId,
+        seed: newSeed,
+        x: el.x + offset,
+        y: el.y + offset,
+        points: el.points.map(([px, py]) => [px, py] as Point),
+      };
+    }
+
+    return {
+      ...el,
+      id: newId,
+      seed: newSeed,
+      x: el.x + offset,
+      y: el.y + offset,
+    };
+  });
 }
