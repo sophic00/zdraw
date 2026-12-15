@@ -7,6 +7,7 @@ import {
   type BoardSummary,
 } from "../shared/schema";
 import { api } from "../src/api";
+import { sketchifyMermaidSvg } from "../src/canvas/rough-svg";
 import { Store } from "../src/state";
 import { mountApp } from "../src/ui/app-shell";
 import { resetBoardPickerSession } from "../src/ui/board-picker";
@@ -540,5 +541,20 @@ describe("UI contracts (happy-dom)", () => {
     expect(store.state.board!.elements.length).toBe(countBefore + 1);
 
     store.setState({ authenticated: false });
+  });
+
+  it("sanitizes dangerous tags, event handlers, and javascript URLs in Mermaid SVG output", () => {
+    const dirty =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" onload="alert(1)">' +
+      '<script>alert(2)</script>' +
+      '<foreignObject><body xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="alert(3)"/></body></foreignObject>' +
+      '<a href="javascript:alert(4)"><rect x="10" y="10" width="40" height="20" fill="#fff" stroke="#000" onclick="alert(5)"/></a>' +
+      "</svg>";
+    const clean = sketchifyMermaidSvg(dirty, 7);
+    expect(clean).toContain("<svg");
+    expect(clean).not.toMatch(/<script/i);
+    expect(clean).not.toMatch(/<foreignobject/i);
+    expect(clean).not.toMatch(/on(?:load|error|click)=/i);
+    expect(clean).not.toMatch(/javascript:/i);
   });
 });

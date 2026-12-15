@@ -61,24 +61,95 @@ function applyRoundCaps(group: SVGGElement): void {
   }
 }
 
+const DISALLOWED_SVG_TAGS = new Set([
+  "script",
+  "foreignobject",
+  "iframe",
+  "object",
+  "embed",
+  "audio",
+  "video",
+  "link",
+  "meta",
+  "base",
+]);
+
+const URL_ATTRS = new Set(["href", "xlink:href", "src", "action", "formaction"]);
+
+function normalizeAttr(value: string): string {
+  return value.replace(/[\s\u0000-\u001F\u007F]+/g, "").toLowerCase();
+}
+
+function isUnsafeUrl(value: string): boolean {
+  const normalized = normalizeAttr(value);
+  return (
+    normalized.startsWith("javascript:") ||
+    normalized.startsWith("vbscript:") ||
+    normalized.startsWith("data:")
+  );
+}
+
+function isUnsafeStyle(value: string): boolean {
+  const normalized = normalizeAttr(value);
+  return (
+    normalized.includes("javascript:") ||
+    normalized.includes("expression(") ||
+    normalized.includes("@import")
+  );
+}
+
+function sanitizeSvgElement(root: Element): void {
+  const all = [root, ...Array.from(root.querySelectorAll("*"))];
+  for (const el of all) {
+    if (el !== root && DISALLOWED_SVG_TAGS.has(el.tagName.toLowerCase())) {
+      el.remove();
+      continue;
+    }
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on")) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (URL_ATTRS.has(name) && isUnsafeUrl(attr.value)) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === "style" && isUnsafeStyle(attr.value)) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+}
+
+function stripUnsafeSvgMarkup(svgMarkup: string): string {
+  return svgMarkup
+    .replace(/<(script|foreignobject|iframe|object|embed|audio|video|link|meta|base)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|foreignobject|iframe|object|embed|audio|video|link|meta|base)\b[^>]*\/?>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/\s(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*')/gi, "");
+}
+
 /**
  * Converts a Pele Mermaid SVG into Excalidraw-style hand-drawn RoughJS shapes
  * while preserving text labels, layout geometry, and CSS theme variables.
  */
 export function sketchifyMermaidSvg(svgMarkup: string, seed = 1): string {
   if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined") {
-    return svgMarkup;
+    return stripUnsafeSvgMarkup(svgMarkup);
   }
 
   const doc = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
   if (doc.querySelector("parsererror")) {
-    return svgMarkup;
+    return "";
   }
 
   const svgEl = doc.documentElement;
-  if (!(svgEl instanceof SVGSVGElement) && svgEl.tagName.toLowerCase() !== "svg") {
-    return svgMarkup;
+  if (svgEl.tagName.toLowerCase() !== "svg") {
+    return "";
   }
+
+  sanitizeSvgElement(svgEl);
 
   const vb = svgEl.getAttribute("viewBox");
   if (vb) {
