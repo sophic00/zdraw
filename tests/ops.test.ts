@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOps, computeInverseOps } from "../shared/ops";
+import { applyOps, computeInverseOps, validatePatchOp } from "../shared/ops";
 import { createElement } from "../shared/schema";
 
 describe("applyOps", () => {
@@ -96,5 +96,24 @@ describe("applyOps", () => {
     const afterUndo = applyOps(afterDelete, inverse);
 
     expect(afterUndo.elements).toEqual(initial.elements);
+  });
+
+  it("validates patches with structured not_found and invalid reasons", () => {
+    const r = createElement({ id: "r1", type: "rectangle", x: 0, y: 0, width: 100, height: 60 });
+    expect(validatePatchOp(undefined, { id: "missing", changes: { x: 10 } })).toMatchObject({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(validatePatchOp(r, { id: "r1", changes: { opacity: 42 } })).toMatchObject({
+      ok: false,
+      reason: "invalid",
+    });
+    const ok = validatePatchOp(r, { id: "r1", changes: { id: "spoof", type: "ellipse", x: 50 } });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.element.id).toBe("r1");
+      expect(ok.element.type).toBe("rectangle");
+      expect(ok.element.x).toBe(50);
+    }
   });
 });

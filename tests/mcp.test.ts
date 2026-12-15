@@ -246,4 +246,54 @@ describe("Remote MCP & auth", () => {
     expect(labels).toContain("Second A");
     expect(labels).toContain("Second B");
   });
+
+  it("reports not_found and invalid errors in update_elements instead of claiming success", async () => {
+    const store = createMemoryStore();
+    const created = await store.createBoard("Patch Validation");
+    await callMcp(store, "tools/call", {
+      name: "draw_elements",
+      arguments: {
+        boardId: created.id,
+        elements: [{ id: "box1", type: "rectangle", x: 10, y: 10, label: "Box" }],
+      },
+    });
+
+    // All updates invalid/missing -> isError: true
+    const allBad = await callMcp(store, "tools/call", {
+      name: "update_elements",
+      arguments: {
+        boardId: created.id,
+        updates: [
+          { id: "missing_id", changes: { x: 50 } },
+          { id: "box1", changes: { opacity: 5 } },
+        ],
+      },
+    });
+    expect((allBad.body.result as { isError?: boolean }).isError).toBe(true);
+
+    // Partial success reports updatedCount + notFound + invalid
+    const partial = await callMcp(store, "tools/call", {
+      name: "update_elements",
+      arguments: {
+        boardId: created.id,
+        updates: [
+          { id: "box1", changes: { x: 42 } },
+          { id: "missing_id", changes: { x: 50 } },
+          { id: "box1", changes: { opacity: -2 } },
+        ],
+      },
+    });
+    const res = partial.body.result as { isError?: boolean; content: Array<{ text: string }> };
+    expect(res.isError).toBeUndefined();
+    const payload = JSON.parse(res.content[0]!.text) as {
+      updatedCount: number;
+      updatedIds: string[];
+      notFound?: string[];
+      invalid?: Array<{ id: string; error: string }>;
+    };
+    expect(payload.updatedCount).toBe(1);
+    expect(payload.updatedIds).toEqual(["box1"]);
+    expect(payload.notFound).toEqual(["missing_id"]);
+    expect(payload.invalid?.[0]?.id).toBe("box1");
+  });
 });

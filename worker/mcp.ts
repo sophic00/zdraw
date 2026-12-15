@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getSceneBounds } from "../shared/geometry";
 import { layoutDiagram } from "../shared/layout";
 import { buildMermaidImportElements } from "../shared/mermaid";
-import type { BoardOp } from "../shared/ops";
+import { validatePatchOp, type BoardOp } from "../shared/ops";
 import {
   ArrowRoutingSchema,
   createElement,
@@ -390,17 +390,48 @@ const TOOLS: ToolDef[] = [
     schema: UpdateElementsArgs,
     async run(raw, store) {
       const args = UpdateElementsArgs.parse(raw);
-      const ops = args.updates.map((u) => ({
-        op: "patch" as const,
-        id: u.id,
-        changes: u.changes,
-      }));
-      const updated = await store.applyOps(args.boardId, ops, "agent");
+      const existing = await store.getBoard(args.boardId);
+      if (!existing) throw new Error(`Board '${args.boardId}' not found`);
+
+      const workingMap = new Map(existing.elements.map((e) => [e.id, e]));
+      const validOps: BoardOp[] = [];
+      const updatedIds: string[] = [];
+      const notFound: string[] = [];
+      const invalid: Array<{ id: string; error: string }> = [];
+
+      for (const u of args.updates) {
+        const res = validatePatchOp(workingMap.get(u.id), u);
+        if (res.ok) {
+          workingMap.set(u.id, res.element);
+          validOps.push({ op: "patch", id: u.id, changes: u.changes });
+          updatedIds.push(u.id);
+        } else if (res.reason === "not_found") {
+          notFound.push(u.id);
+        } else {
+          invalid.push({ id: u.id, error: res.error });
+        }
+      }
+
+      if (validOps.length === 0) {
+        const details: string[] = [];
+        if (notFound.length > 0) details.push(`not found: ${notFound.join(", ")}`);
+        if (invalid.length > 0) {
+          details.push(
+            `invalid: ${invalid.map((item) => `${item.id} (${item.error})`).join("; ")}`,
+          );
+        }
+        throw new Error(`No elements updated (${details.join("; ")})`);
+      }
+
+      const updated = await store.applyOps(args.boardId, validOps, "agent");
       if (!updated) throw new Error(`Board '${args.boardId}' not found`);
       return {
         boardId: updated.id,
         version: updated.version,
-        updatedCount: ops.length,
+        updatedCount: validOps.length,
+        updatedIds,
+        ...(notFound.length > 0 ? { notFound } : {}),
+        ...(invalid.length > 0 ? { invalid } : {}),
       };
     },
   },

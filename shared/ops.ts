@@ -51,6 +51,35 @@ export interface BoardStateSlice {
   elements: CanvasElement[];
 }
 
+export type PatchValidationResult =
+  | { ok: true; element: CanvasElement }
+  | { ok: false; reason: "not_found" | "invalid"; error: string };
+
+export function validatePatchOp(
+  existing: CanvasElement | undefined,
+  op: { id: string; changes: Record<string, unknown> },
+): PatchValidationResult {
+  if (!existing) {
+    return { ok: false, reason: "not_found", error: "Element not found" };
+  }
+  // Preserve id and type immutably
+  const candidate = {
+    ...existing,
+    ...op.changes,
+    id: existing.id,
+    type: existing.type,
+  };
+  const parsed = CanvasElementSchema.safeParse(candidate);
+  if (parsed.success) {
+    return { ok: true, element: parsed.data };
+  }
+  return {
+    ok: false,
+    reason: "invalid",
+    error: parsed.error.issues[0]?.message ?? "Invalid patch",
+  };
+}
+
 export function sortElementsDeterministic(elements: CanvasElement[]): CanvasElement[] {
   return [...elements].sort((a, b) => {
     if (a.zIndex !== b.zIndex) return a.zIndex - b.zIndex;
@@ -89,18 +118,9 @@ export function applyOps(state: BoardStateSlice, ops: readonly BoardOp[]): Board
     }
 
     if (op.op === "patch") {
-      const existing = map.get(op.id);
-      if (!existing) continue;
-      // Preserve id and type immutably
-      const candidate = {
-        ...existing,
-        ...op.changes,
-        id: existing.id,
-        type: existing.type,
-      };
-      const parsed = CanvasElementSchema.safeParse(candidate);
-      if (parsed.success) {
-        map.set(existing.id, parsed.data);
+      const validated = validatePatchOp(map.get(op.id), op);
+      if (validated.ok) {
+        map.set(op.id, validated.element);
       }
       continue;
     }
