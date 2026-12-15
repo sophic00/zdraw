@@ -718,4 +718,76 @@ describe("UI contracts (happy-dom)", () => {
       (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket = origWs;
     }
   });
+
+  it("forks the current board from the top-bar Fork button and hides it in share mode", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const orig = makeBoard({
+      id: "brd_orig",
+      title: "System Design",
+      elements: [createElement({ id: "r1", type: "rectangle", x: 10, y: 10, label: "API" })],
+    });
+    const forked = makeBoard({
+      id: "brd_fork",
+      title: "System Design (Copy)",
+      elements: orig.elements,
+      updatedAt: 5000,
+    });
+
+    const forkSpy = vi.spyOn(api, "forkBoard").mockResolvedValue({ board: forked });
+    vi.spyOn(api, "listBoards").mockResolvedValue({ boards: [orig, forked].map(makeSummary) });
+
+    const store = createOwnerStore([orig]);
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    mountApp(root, store);
+
+    const forkBtn = root.querySelector('button[aria-label="Fork board"]') as HTMLButtonElement | null;
+    expect(forkBtn).not.toBeNull();
+    forkBtn!.click();
+
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(forkSpy).toHaveBeenCalledWith("brd_orig", undefined);
+    expect(store.state.board?.id).toBe("brd_fork");
+    expect((root.querySelector(".title-input") as HTMLInputElement).value).toBe(
+      "System Design (Copy)",
+    );
+    expect(store.state.toast?.text).toBe('Forked "System Design (Copy)"');
+
+    store.setState({ mode: "share" });
+    expect(root.querySelector('button[aria-label="Fork board"]')).toBeNull();
+
+    store.setState({ authenticated: false });
+  });
+
+  it("forks a specific board from the Ctrl+K board picker without opening the original board", async () => {
+    const b1 = makeBoard({ id: "brd_1", title: "Current Board", updatedAt: 3000 });
+    const b2 = makeBoard({ id: "brd_2", title: "Target Board", updatedAt: 2000 });
+    const forkedB2 = makeBoard({ id: "brd_2_copy", title: "Target Board (Copy)", updatedAt: 4000 });
+
+    const getBoardSpy = vi.spyOn(api, "getBoard");
+    const forkSpy = vi.spyOn(api, "forkBoard").mockResolvedValue({ board: forkedB2 });
+    vi.spyOn(api, "listBoards").mockResolvedValue({
+      boards: [b1, b2, forkedB2].map(makeSummary),
+    });
+
+    const store = createOwnerStore([b1, b2]);
+    store.setState({ modal: "boards" });
+    const picker = renderModal(store)!;
+
+    const forkBtn = picker.querySelector(
+      'button[aria-label="Fork Target Board"]',
+    ) as HTMLButtonElement | null;
+    expect(forkBtn).not.toBeNull();
+    forkBtn!.click();
+
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(forkSpy).toHaveBeenCalledWith("brd_2", undefined);
+    expect(getBoardSpy).not.toHaveBeenCalled();
+    expect(store.state.modal).toBeNull();
+    expect(store.state.board?.id).toBe("brd_2_copy");
+    expect(store.state.toast?.text).toBe('Forked "Target Board (Copy)"');
+  });
 });

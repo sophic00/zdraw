@@ -768,14 +768,21 @@ textarea:focus-visible {
   padding-left: 26px;
 }
 
-.picker-delete {
+.picker-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.picker-action {
   opacity: 0.72;
   flex-shrink: 0;
 }
 
-.picker-item:hover .picker-delete,
-.picker-item.selected .picker-delete,
-.picker-delete:focus-visible {
+.picker-item:hover .picker-action,
+.picker-item.selected .picker-action,
+.picker-action:focus-visible {
   opacity: 1;
 }
 
@@ -985,6 +992,11 @@ textarea:focus-visible {
   .btn-icon {
     width: 30px;
     height: 30px;
+  }
+
+  .btn-expand {
+    height: 30px;
+    padding: 0 7px;
   }
 
   .title-input {

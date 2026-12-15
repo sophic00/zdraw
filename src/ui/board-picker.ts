@@ -130,19 +130,38 @@ export function renderBoardPicker(store: Store): HTMLElement {
             ),
           ),
           h(
-            "button",
-            {
-              className: "btn btn-icon btn-danger picker-delete",
-              title: "Delete board",
-              "aria-label": `Delete ${b.title}`,
-              onClick: (e: MouseEvent) => {
-                e.stopPropagation();
-                void store.deleteBoard(b.id).catch((err) => {
-                  store.showToast(err instanceof Error ? err.message : "Failed to delete board");
-                });
+            "div",
+            { className: "picker-item-actions" },
+            h(
+              "button",
+              {
+                className: "btn btn-icon picker-action",
+                title: "Fork board",
+                "aria-label": `Fork ${b.title}`,
+                onClick: (e: MouseEvent) => {
+                  e.stopPropagation();
+                  void store.forkBoard(b.id).catch((err) => {
+                    store.showToast(err instanceof Error ? err.message : "Failed to fork board");
+                  });
+                },
               },
-            },
-            icons.trash(),
+              icons.fork(),
+            ),
+            h(
+              "button",
+              {
+                className: "btn btn-icon btn-danger picker-action",
+                title: "Delete board",
+                "aria-label": `Delete ${b.title}`,
+                onClick: (e: MouseEvent) => {
+                  e.stopPropagation();
+                  void store.deleteBoard(b.id).catch((err) => {
+                    store.showToast(err instanceof Error ? err.message : "Failed to delete board");
+                  });
+                },
+              },
+              icons.trash(),
+            ),
           ),
         );
         listEl.appendChild(row);

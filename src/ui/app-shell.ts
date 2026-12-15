@@ -193,6 +193,21 @@ export function mountApp(root: HTMLElement, store: Store): void {
             "button",
             {
               className: "btn btn-expand",
+              title: "Fork board (make a copy)",
+              "aria-label": "Fork board",
+              onClick: () =>
+                void store.forkBoard().catch((err) => {
+                  store.showToast(err instanceof Error ? err.message : "Failed to fork board");
+                }),
+            },
+            icons.fork(),
+            h("span", { className: "btn-label" }, "Fork"),
+          ),
+        isOwner &&
+          h(
+            "button",
+            {
+              className: "btn btn-expand",
               "aria-label": "Share",
               onClick: () => store.setState({ modal: "share" }),
             },
