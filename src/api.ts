@@ -51,6 +51,16 @@ export const api = {
     });
   },
 
+  forkBoard(boardId: string, title?: string): Promise<{ board: BoardSnapshot }> {
+    return requestJson<{ board: BoardSnapshot }>(
+      `/api/boards/${encodeURIComponent(boardId)}/fork`,
+      {
+        method: "POST",
+        body: JSON.stringify({ title }),
+      },
+    );
+  },
+
   getBoard(boardId: string): Promise<{ board: BoardSnapshot }> {
     return requestJson<{ board: BoardSnapshot }>(`/api/boards/${encodeURIComponent(boardId)}`);
   },

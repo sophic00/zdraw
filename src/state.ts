@@ -81,6 +81,7 @@ export class Store {
   private socket: BoardSocket | null = null;
   private toastTimer: number | null = null;
   private pendingOpsQueue: BoardOp[][] = [];
+  private forking = false;
 
   state: AppState = {
     authChecked: false,
@@ -240,6 +241,24 @@ export class Store {
     await this.refreshBoards();
     await this.openBoard(board.id, board);
     this.setState({ modal: null });
+  }
+
+  async forkBoard(boardId?: string, title?: string): Promise<BoardSnapshot | null> {
+    const targetId = boardId ?? this.state.board?.id;
+    if (this.state.mode !== "owner" || !targetId || this.forking) {
+      return null;
+    }
+    this.forking = true;
+    try {
+      const { board } = await api.forkBoard(targetId, title);
+      await this.refreshBoards();
+      await this.openBoard(board.id, board);
+      this.setState({ modal: null });
+      this.showToast(`Forked "${board.title}"`);
+      return board;
+    } finally {
+      this.forking = false;
+    }
   }
 
   async deleteBoard(boardId: string): Promise<void> {
