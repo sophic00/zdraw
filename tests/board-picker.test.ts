@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BoardSummary } from "../shared/schema";
+import { type BoardSummary, defaultForkTitle } from "../shared/schema";
 import { filterBoards } from "../src/ui/board-picker";
 
 const BOARDS: BoardSummary[] = [
@@ -46,5 +46,21 @@ describe("filterBoards", () => {
 
   it("returns empty array when no boards match", () => {
     expect(filterBoards(BOARDS, "nonexistent")).toEqual([]);
+  });
+});
+
+describe("defaultForkTitle", () => {
+  it("appends (Copy) and increments copy numbers", () => {
+    expect(defaultForkTitle("Architecture")).toBe("Architecture (Copy)");
+    expect(defaultForkTitle("Architecture (Copy)")).toBe("Architecture (Copy 2)");
+    expect(defaultForkTitle("Architecture (Copy 2)")).toBe("Architecture (Copy 3)");
+  });
+
+  it("falls back to Untitled Board on empty/whitespace and clamps to 160 chars", () => {
+    expect(defaultForkTitle("   ")).toBe("Untitled Board (Copy)");
+    const longTitle = "A".repeat(160);
+    const forked = defaultForkTitle(longTitle);
+    expect(forked.length).toBeLessThanOrEqual(160);
+    expect(forked.endsWith(" (Copy)")).toBe(true);
   });
 });

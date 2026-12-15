@@ -196,6 +196,23 @@ export type BoardMeta = z.infer<typeof BoardMetaSchema>;
 export type BoardSnapshot = z.infer<typeof BoardSnapshotSchema>;
 export type BoardSummary = z.infer<typeof BoardSummarySchema>;
 
+const FORK_COPY_SUFFIX_RE = /^(.+?)\s+\(Copy(?:\s+([1-9]\d*))?\)$/;
+
+export function defaultForkTitle(sourceTitle: string): string {
+  const trimmed = sourceTitle.trim() || "Untitled Board";
+  const match = trimmed.match(FORK_COPY_SUFFIX_RE);
+  let base = trimmed;
+  let suffix = " (Copy)";
+  if (match) {
+    const prev = match[2] ? Number(match[2]) : 1;
+    if (Number.isSafeInteger(prev + 1)) {
+      base = match[1]!.trimEnd();
+      suffix = ` (Copy ${prev + 1})`;
+    }
+  }
+  return `${base.slice(0, 160 - suffix.length).trimEnd()}${suffix}`;
+}
+
 export function seedFromId(id: string): number {
   let hash = 2166136261;
   for (let i = 0; i < id.length; i++) {
