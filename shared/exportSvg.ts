@@ -5,7 +5,13 @@ import {
   getArrowPathPoints,
   getSceneBounds,
 } from "./geometry";
-import type { BoardSnapshot, CanvasElement, FontFamily, Point } from "./schema";
+import {
+  type BoardSnapshot,
+  type CanvasElement,
+  estimateTextDimensions,
+  type FontFamily,
+  type Point,
+} from "./schema";
 import {
   drawableToSvgPaths,
   escapeXml,
@@ -57,6 +63,7 @@ function renderMultilineTextSvg(
 
 export interface ExportSvgOptions {
   theme?: ThemeMode;
+  embeddedFontCss?: string;
   renderMermaid?: (code: string) => { svg: string; width: number; height: number } | null;
 }
 
@@ -78,8 +85,11 @@ export function exportBoardToSvg(board: BoardSnapshot, options?: ExportSvgOption
     parts.push(renderElementSvg(el, elementMap, gen, bgColor, theme, options?.renderMermaid));
   }
 
+  const fontDefs = options?.embeddedFontCss ? [`<defs><style>${options.embeddedFontCss}</style></defs>`] : [];
+
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="${vx} ${vy} ${vw} ${vh}">`,
+    ...fontDefs,
     `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${bgColor}" />`,
     ...parts,
     `</svg>`,
@@ -252,9 +262,11 @@ function renderElementSvg(
     let labelSvg = "";
     if (el.label) {
       const [lx, ly] = getArrowLabelAnchor(points, controlPoint);
-      const bw = Math.max(40, el.label.length * 8 + 14);
+      const dims = estimateTextDimensions(el.label, 13, el.fontFamily);
+      const bw = Math.max(40, dims.width + 14);
+      const bh = Math.max(24, dims.height + 6);
       labelSvg =
-        `<rect x="${lx - bw / 2}" y="${ly - 12}" width="${bw}" height="24" rx="6" fill="${bgColor}" />` +
+        `<rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - bh / 2).toFixed(1)}" width="${bw}" height="${bh}" rx="6" fill="${bgColor}" />` +
         renderMultilineTextSvg(el.label, lx, ly, 13, el.fontFamily, stroke);
     }
 

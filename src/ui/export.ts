@@ -38,24 +38,56 @@ function makeMermaidRenderer(theme: "light" | "dark") {
   };
 }
 
+let cachedFontCssPromise: Promise<string | undefined> | null = null;
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function loadExcalifontCss(): Promise<string | undefined> {
+  if (!cachedFontCssPromise) {
+    cachedFontCssPromise = (async () => {
+      try {
+        const res = await fetch("/fonts/Excalifont-Regular.woff2");
+        if (!res.ok) return undefined;
+        const b64 = arrayBufferToBase64(await res.arrayBuffer());
+        return `@font-face{font-family:'Excalifont';src:url('data:font/woff2;base64,${b64}') format('woff2');font-weight:400;font-style:normal;}`;
+      } catch {
+        return undefined;
+      }
+    })();
+  }
+  return cachedFontCssPromise;
+}
+
+async function renderBoardSvg(board: BoardSnapshot, theme: "light" | "dark"): Promise<string> {
+  const needsHandFont = board.elements.some((el) => el.fontFamily === "hand" || el.type === "mermaid");
+  const embeddedFontCss = needsHandFont ? await loadExcalifontCss() : undefined;
+  return exportBoardToSvg(board, {
+    theme,
+    embeddedFontCss,
+    renderMermaid: makeMermaidRenderer(theme),
+  });
+}
+
 export function exportJson(board: BoardSnapshot): void {
   const json = JSON.stringify(board, null, 2);
   downloadBlob(new Blob([json], { type: "application/json" }), safeFilename(board.title, "json"));
 }
 
-export function exportSvg(board: BoardSnapshot, theme: "light" | "dark"): void {
-  const svg = exportBoardToSvg(board, {
-    theme,
-    renderMermaid: makeMermaidRenderer(theme),
-  });
+export async function exportSvg(board: BoardSnapshot, theme: "light" | "dark"): Promise<void> {
+  const svg = await renderBoardSvg(board, theme);
   downloadBlob(new Blob([svg], { type: "image/svg+xml" }), safeFilename(board.title, "svg"));
 }
 
 export async function exportPng(board: BoardSnapshot, theme: "light" | "dark"): Promise<void> {
-  const svg = exportBoardToSvg(board, {
-    theme,
-    renderMermaid: makeMermaidRenderer(theme),
-  });
+  const svg = await renderBoardSvg(board, theme);
 
   const img = new Image();
   const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });

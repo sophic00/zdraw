@@ -159,4 +159,38 @@ describe("sketch & theme", () => {
       ),
     ).toEqual([50, 20]);
   });
+
+  it("embeds @font-face CSS and sizes multiline arrow label backgrounds cleanly in SVG export", () => {
+    const arrow = createElement({
+      id: "arr_ml",
+      type: "arrow",
+      x: 0,
+      y: 0,
+      points: [
+        [0, 0],
+        [200, 0],
+      ],
+      label: "Line one\nMuch longer line two",
+    });
+    const board: BoardSnapshot = {
+      id: "b2",
+      title: "Multiline",
+      background: "dots",
+      shareToken: null,
+      version: 1,
+      createdAt: 0,
+      updatedAt: 0,
+      elements: [arrow],
+    };
+
+    const svg = exportBoardToSvg(board, {
+      theme: "light",
+      embeddedFontCss: "@font-face{font-family:'Excalifont';src:url('data:font/woff2;base64,AAA');}",
+    });
+    expect(svg).toContain("<defs><style>@font-face");
+    const pillRect = svg.match(/<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)" rx="6"/);
+    expect(pillRect).not.toBeNull();
+    expect(Number(pillRect![1])).toBeGreaterThan(120);
+    expect(Number(pillRect![2])).toBeGreaterThan(24);
+  });
 });

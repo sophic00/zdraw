@@ -549,9 +549,15 @@ export class CanvasRenderer {
       const [lx, ly] = getArrowLabelAnchor(points, controlPoint);
 
       ctx.font = canvasFont(13, el.fontFamily);
-      const textW = ctx.measureText(el.label).width;
-      const bw = Math.max(36, textW + 14);
-      const bh = 22;
+      const lines = el.label.split("\n");
+      let maxLineW = 0;
+      for (const line of lines) {
+        const w = ctx.measureText(line).width;
+        if (w > maxLineW) maxLineW = w;
+      }
+      const lineHeight = 13 * 1.35;
+      const bw = Math.max(36, maxLineW + 14);
+      const bh = Math.max(22, lines.length * lineHeight + 6);
       ctx.fillStyle = bgPaper;
       drawRoundedRectPath(ctx, lx - bw / 2, ly - bh / 2, bw, bh, 6);
       ctx.fill();
