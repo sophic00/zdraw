@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { applyOps, type BoardOp } from "../shared/ops";
-import type { BoardSnapshot, BoardSummary, CanvasElement } from "../shared/schema";
+import {
+  type BackgroundStyle,
+  type BoardSnapshot,
+  type BoardSummary,
+  type CanvasElement,
+  defaultForkTitle,
+} from "../shared/schema";
 import { isOwnerAuthorized } from "../worker/auth";
 import { handleMcpRequest } from "../worker/mcp";
 import type { BoardStore } from "../worker/store";
@@ -20,13 +26,17 @@ function createMemoryStore(): BoardStore {
         updatedAt: b.updatedAt,
       }));
     },
-    async createBoard(title = "Untitled Board", initialElements: CanvasElement[] = []) {
+    async createBoard(
+      title = "Untitled Board",
+      initialElements: CanvasElement[] = [],
+      background: BackgroundStyle = "dots",
+    ) {
       const id = `brd_${seq++}`;
       const now = Date.now();
       const board: BoardSnapshot = {
         id,
         title,
-        background: "dots",
+        background,
         shareToken: null,
         version: 1,
         createdAt: now,
@@ -35,6 +45,15 @@ function createMemoryStore(): BoardStore {
       };
       boards.set(id, board);
       return board;
+    },
+    async forkBoard(boardId: string, title?: string) {
+      const source = boards.get(boardId);
+      if (!source) return null;
+      return this.createBoard(
+        title?.trim().slice(0, 160) || defaultForkTitle(source.title),
+        structuredClone(source.elements),
+        source.background,
+      );
     },
     async getBoard(boardId: string) {
       return boards.get(boardId) ?? null;
@@ -127,7 +146,7 @@ describe("Remote MCP & auth", () => {
 
     const listTools = await callMcp(store, "tools/list");
     const tools = (listTools.body.result as { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> }).tools;
-    expect(tools.length).toBe(10);
+    expect(tools.length).toBe(11);
     for (const t of tools) {
       expect(t.inputSchema.$schema).toBeUndefined();
     }
@@ -295,5 +314,61 @@ describe("Remote MCP & auth", () => {
     expect(payload.updatedIds).toEqual(["box1"]);
     expect(payload.notFound).toEqual(["missing_id"]);
     expect(payload.invalid?.[0]?.id).toBe("box1");
+  });
+
+  it("forks an existing board via fork_board and isolates subsequent edits", async () => {
+    const store = createMemoryStore();
+    const source = await store.createBoard("Original");
+    await callMcp(store, "tools/call", {
+      name: "draw_elements",
+      arguments: {
+        boardId: source.id,
+        elements: [{ id: "n1", type: "rectangle", x: 10, y: 20, label: "Service" }],
+      },
+    });
+
+    const forkRes = await callMcp(store, "tools/call", {
+      name: "fork_board",
+      arguments: { boardId: source.id },
+    });
+    const forkResult = forkRes.body.result as { isError?: boolean; content: Array<{ text: string }> };
+    expect(forkResult.isError).toBeUndefined();
+    const forkedMeta = JSON.parse(forkResult.content[0]!.text) as {
+      boardId: string;
+      sourceBoardId: string;
+      title: string;
+      elementCount: number;
+      url: string;
+    };
+    expect(forkedMeta.boardId).not.toBe(source.id);
+    expect(forkedMeta.sourceBoardId).toBe(source.id);
+    expect(forkedMeta.title).toBe("Original (Copy)");
+    expect(forkedMeta.elementCount).toBe(1);
+    expect(forkedMeta.url).toContain(forkedMeta.boardId);
+
+    const customRes = await callMcp(store, "tools/call", {
+      name: "fork_board",
+      arguments: { boardId: source.id, title: "Experiment Branch" },
+    });
+    const customMeta = JSON.parse(
+      ((customRes.body.result as { content: Array<{ text: string }> }).content[0]!).text,
+    ) as { boardId: string; title: string };
+    expect(customMeta.title).toBe("Experiment Branch");
+
+    await callMcp(store, "tools/call", {
+      name: "update_elements",
+      arguments: {
+        boardId: forkedMeta.boardId,
+        updates: [{ id: "n1", changes: { label: "Forked Service" } }],
+      },
+    });
+    expect((await store.getBoard(source.id))?.elements[0]?.label).toBe("Service");
+    expect((await store.getBoard(forkedMeta.boardId))?.elements[0]?.label).toBe("Forked Service");
+
+    const missing = await callMcp(store, "tools/call", {
+      name: "fork_board",
+      arguments: { boardId: "brd_missing" },
+    });
+    expect((missing.body.result as { isError?: boolean }).isError).toBe(true);
   });
 });

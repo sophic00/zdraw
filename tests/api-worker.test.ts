@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { applyOps, type BoardOp } from "../shared/ops";
-import type { BoardSnapshot, BoardSummary, CanvasElement } from "../shared/schema";
+import {
+  type BackgroundStyle,
+  type BoardSnapshot,
+  type BoardSummary,
+  type CanvasElement,
+  createElement,
+  defaultForkTitle,
+} from "../shared/schema";
 import { resetLoginRateLimiter } from "../worker/auth";
 import type { Env } from "../worker/env";
 import { handleWorkerRequest } from "../worker/router";
@@ -22,13 +29,17 @@ function createTestStore(): BoardStore {
         updatedAt: b.updatedAt,
       }));
     },
-    async createBoard(title = "Untitled Board", initialElements: CanvasElement[] = []) {
+    async createBoard(
+      title = "Untitled Board",
+      initialElements: CanvasElement[] = [],
+      background: BackgroundStyle = "dots",
+    ) {
       const id = `brd_${seq++}`;
       const now = Date.now();
       const board: BoardSnapshot = {
         id,
         title,
-        background: "dots",
+        background,
         shareToken: null,
         version: 1,
         createdAt: now,
@@ -37,6 +48,15 @@ function createTestStore(): BoardStore {
       };
       boards.set(id, board);
       return board;
+    },
+    async forkBoard(boardId: string, title?: string) {
+      const source = boards.get(boardId);
+      if (!source) return null;
+      return this.createBoard(
+        title?.trim().slice(0, 160) || defaultForkTitle(source.title),
+        structuredClone(source.elements),
+        source.background,
+      );
     },
     async getBoard(boardId) {
       return boards.get(boardId) ?? null;
@@ -373,5 +393,124 @@ describe("Worker HTTP router", () => {
     expect(throttled.status).toBe(429);
     expect(throttled.headers.get("Retry-After")).toBeTruthy();
     resetLoginRateLimiter();
+  });
+
+  it("forks a board into an independent copy via POST /api/boards/:id/fork", async () => {
+    resetLoginRateLimiter();
+    const store = createTestStore();
+    const env = makeEnv("secret-123");
+
+    const loginRes = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "secret-123" }),
+      }),
+      env,
+      store,
+    );
+    const cookiePair = (loginRes.headers.get("Set-Cookie") ?? "").split(";")[0]!;
+    const authHeaders = { Authorization: "Bearer secret-123", "Content-Type": "application/json" };
+
+    const source = await store.createBoard(
+      "Architecture",
+      [createElement({ id: "box_1", type: "rectangle", x: 20, y: 30, label: "Gateway" })],
+      "grid",
+    );
+    await store.setShareToken(source.id, true);
+
+    const unauth = await handleWorkerRequest(
+      new Request(`https://zdraw.example/api/boards/${source.id}/fork`, { method: "POST" }),
+      env,
+      store,
+    );
+    expect(unauth.status).toBe(401);
+
+    const csrf = await handleWorkerRequest(
+      new Request(`https://zdraw.example/api/boards/${source.id}/fork`, {
+        method: "POST",
+        headers: {
+          Cookie: cookiePair,
+          Origin: "https://evil.example",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      }),
+      env,
+      store,
+    );
+    expect(csrf.status).toBe(403);
+
+    const missing = await handleWorkerRequest(
+      new Request("https://zdraw.example/api/boards/brd_missing/fork", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      }),
+      env,
+      store,
+    );
+    expect(missing.status).toBe(404);
+
+    const badTitle = await handleWorkerRequest(
+      new Request(`https://zdraw.example/api/boards/${source.id}/fork`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ title: "   " }),
+      }),
+      env,
+      store,
+    );
+    expect(badTitle.status).toBe(400);
+
+    const forkRes = await handleWorkerRequest(
+      new Request(`https://zdraw.example/api/boards/${source.id}/fork`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      }),
+      env,
+      store,
+    );
+    expect(forkRes.status).toBe(201);
+    const { board: fork1 } = (await forkRes.json()) as { board: BoardSnapshot };
+    expect(fork1.id).not.toBe(source.id);
+    expect(fork1.title).toBe("Architecture (Copy)");
+    expect(fork1.background).toBe("grid");
+    expect(fork1.shareToken).toBeNull();
+    expect(fork1.elements).toEqual(source.elements);
+
+    const fork2Res = await handleWorkerRequest(
+      new Request(`https://zdraw.example/api/boards/${fork1.id}/fork`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      }),
+      env,
+      store,
+    );
+    expect(fork2Res.status).toBe(201);
+    const { board: fork2 } = (await fork2Res.json()) as { board: BoardSnapshot };
+    expect(fork2.title).toBe("Architecture (Copy 2)");
+
+    const customRes = await handleWorkerRequest(
+      new Request(`https://zdraw.example/api/boards/${source.id}/fork`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ title: "Custom Fork" }),
+      }),
+      env,
+      store,
+    );
+    expect(customRes.status).toBe(201);
+    const { board: customFork } = (await customRes.json()) as { board: BoardSnapshot };
+    expect(customFork.title).toBe("Custom Fork");
+
+    await store.applyOps(fork1.id, [{ op: "patch", id: "box_1", changes: { label: "Modified" } }], "user");
+    const refreshedSource = await store.getBoard(source.id);
+    expect(refreshedSource?.elements[0]?.label).toBe("Gateway");
+
+    await store.deleteBoard(fork1.id);
+    expect(await store.getBoard(source.id)).not.toBeNull();
   });
 });

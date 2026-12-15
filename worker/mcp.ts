@@ -61,6 +61,11 @@ const CreateBoardArgs = z.object({
   title: z.string().min(1).max(160).default("Untitled Board"),
 });
 
+const ForkBoardArgs = z.object({
+  boardId: z.string().min(1).describe("ID of the existing board to copy"),
+  title: z.string().trim().min(1).max(160).optional().describe("Optional title for the forked board"),
+});
+
 const GetBoardArgs = z.object({
   boardId: z.string().min(1),
 });
@@ -227,6 +232,23 @@ const TOOLS: ToolDef[] = [
       return {
         boardId: board.id,
         title: board.title,
+        url: `${originUrl}/?board=${encodeURIComponent(board.id)}`,
+      };
+    },
+  },
+  {
+    name: "fork_board",
+    description: "Fork (duplicate) an existing zdraw board into a new independent board with all elements copied.",
+    schema: ForkBoardArgs,
+    async run(raw, store, originUrl) {
+      const args = ForkBoardArgs.parse(raw);
+      const board = await store.forkBoard(args.boardId, args.title);
+      if (!board) throw new Error(`Board '${args.boardId}' not found`);
+      return {
+        boardId: board.id,
+        sourceBoardId: args.boardId,
+        title: board.title,
+        elementCount: board.elements.length,
         url: `${originUrl}/?board=${encodeURIComponent(board.id)}`,
       };
     },

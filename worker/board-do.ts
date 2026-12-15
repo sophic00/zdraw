@@ -178,6 +178,7 @@ export class BoardDO extends DurableObject<Env> {
     id: string,
     title = "Untitled Board",
     initialElements: CanvasElement[] = [],
+    background: BackgroundStyle = "dots",
   ): Promise<BoardSnapshot> {
     const existing = this.readSnapshotSync();
     if (existing) return existing;
@@ -187,7 +188,7 @@ export class BoardDO extends DurableObject<Env> {
       this.writeMeta({
         id,
         title,
-        background: "dots",
+        background,
         shareToken: null,
         version: "1",
         styleVersion: CURRENT_STYLE_VERSION,

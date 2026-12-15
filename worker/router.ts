@@ -24,6 +24,10 @@ const CreateBoardBody = z.object({
   title: z.string().min(1).max(160).optional(),
 });
 
+const ForkBoardBody = z.object({
+  title: z.string().trim().min(1).max(160).optional(),
+});
+
 const PatchBoardBody = z.object({
   title: z.string().min(1).max(160).optional(),
   background: BackgroundStyleSchema.optional(),
@@ -330,6 +334,15 @@ async function routeRequest(
       const board = await store.setShareToken(shareToggleMatch[1]!, parsed.data.enabled);
       if (!board) return Response.json({ error: "Board not found" }, { status: 404 });
       return Response.json({ board, shareToken: board.shareToken });
+    }
+
+    const forkMatch = path.match(/^\/api\/boards\/([a-zA-Z0-9_-]+)\/fork$/);
+    if (forkMatch && request.method === "POST") {
+      const parsed = ForkBoardBody.safeParse((await readJsonBody(request)) ?? {});
+      if (!parsed.success) return badRequest(parsed.error);
+      const board = await store.forkBoard(forkMatch[1]!, parsed.data.title);
+      if (!board) return Response.json({ error: "Board not found" }, { status: 404 });
+      return Response.json({ board }, { status: 201 });
     }
 
     const mermaidMatch = path.match(/^\/api\/boards\/([a-zA-Z0-9_-]+)\/mermaid$/);

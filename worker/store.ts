@@ -1,15 +1,22 @@
 import type { BoardOp } from "../shared/ops";
 import {
+  type BackgroundStyle,
   BoardSnapshotSchema,
   type BoardSnapshot,
   type BoardSummary,
   type CanvasElement,
+  defaultForkTitle,
 } from "../shared/schema";
 import type { Env } from "./env";
 
 export interface BoardStore {
   listBoards(): Promise<BoardSummary[]>;
-  createBoard(title?: string, initialElements?: CanvasElement[]): Promise<BoardSnapshot>;
+  createBoard(
+    title?: string,
+    initialElements?: CanvasElement[],
+    background?: BackgroundStyle,
+  ): Promise<BoardSnapshot>;
+  forkBoard(boardId: string, title?: string): Promise<BoardSnapshot | null>;
   getBoard(boardId: string): Promise<BoardSnapshot | null>;
   applyOps(
     boardId: string,
@@ -59,10 +66,17 @@ export function createWorkerBoardStore(env: Env): BoardStore {
       return getDirectory().listBoards();
     },
 
-    async createBoard(title = "Untitled Board", initialElements = []) {
+    async createBoard(title = "Untitled Board", initialElements = [], background = "dots") {
       const id = generateBoardId();
       const stub = getBoardStub(id);
-      return BoardSnapshotSchema.parse(await stub.initBoard(id, title, initialElements));
+      return BoardSnapshotSchema.parse(await stub.initBoard(id, title, initialElements, background));
+    },
+
+    async forkBoard(boardId, title) {
+      const source = await this.getBoard(boardId);
+      if (!source) return null;
+      const nextTitle = title?.trim().slice(0, 160) || defaultForkTitle(source.title);
+      return this.createBoard(nextTitle, source.elements, source.background);
     },
 
     async getBoard(boardId) {
