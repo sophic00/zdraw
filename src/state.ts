@@ -376,6 +376,19 @@ export class Store {
     sock.connect();
   }
 
+  applyLocalOps(ops: BoardOp[]): void {
+    if (this.state.mode !== "owner" || !this.state.board || ops.length === 0) return;
+
+    const nextSlice = applyOps(this.state.board, ops);
+
+    this.setState({
+      board: {
+        ...this.state.board,
+        ...nextSlice,
+      },
+    });
+  }
+
   commitOps(ops: BoardOp[], recordUndo = true, undoBeforeElements?: readonly CanvasElement[]): void {
     if (this.state.mode !== "owner" || !this.state.board || ops.length === 0) return;
 

@@ -39,12 +39,15 @@ type DragSession =
       startWorld: Point;
       initialBounds: RectBounds;
       initialFontSize?: number;
+      initialFreedrawPoints?: Point[];
+      moved: boolean;
       beforeElements: CanvasElement[];
     }
   | {
       kind: "arrow-handle";
       id: string;
       end: "start" | "end";
+      moved: boolean;
       beforeElements: CanvasElement[];
     }
   | {
@@ -265,18 +268,32 @@ export class CanvasController {
                 kind: "arrow-handle",
                 id: sel.id,
                 end: handle === "arrow-start" ? "start" : "end",
+                moved: false,
                 beforeElements,
               };
               return;
             }
             if (handle) {
+              const initialBounds =
+                sel.type === "freedraw"
+                  ? getElementBounds(sel, map)
+                  : { x: sel.x, y: sel.y, width: sel.width, height: sel.height };
+              const initialFreedrawPoints =
+                sel.type === "freedraw"
+                  ? sel.points.map(
+                      ([px, py]) =>
+                        [sel.x + px - initialBounds.x, sel.y + py - initialBounds.y] as Point,
+                    )
+                  : undefined;
               this.drag = {
                 kind: "resize",
                 id: sel.id,
                 handle,
                 startWorld: world,
-                initialBounds: { x: sel.x, y: sel.y, width: sel.width, height: sel.height },
+                initialBounds,
                 initialFontSize: sel.type === "text" ? sel.fontSize : undefined,
+                initialFreedrawPoints,
+                moved: false,
                 beforeElements,
               };
               return;
@@ -353,7 +370,7 @@ export class CanvasController {
           roughness: st.defaults.roughness,
           fontFamily: st.defaults.fontFamily,
         });
-        this.store.commitOps([{ op: "upsert", elements: [el] }], false);
+        this.store.applyLocalOps([{ op: "upsert", elements: [el] }]);
         this.store.setState({ selectedIds: new Set([el.id]) });
         this.drag = {
           kind: "create-arrow",
@@ -374,7 +391,7 @@ export class CanvasController {
           strokeWidth: st.defaults.strokeWidth,
           roughness: st.defaults.roughness,
         });
-        this.store.commitOps([{ op: "upsert", elements: [el] }], false);
+        this.store.applyLocalOps([{ op: "upsert", elements: [el] }]);
         this.drag = {
           kind: "create-freedraw",
           id: el.id,
@@ -400,7 +417,7 @@ export class CanvasController {
         fontFamily: st.defaults.fontFamily,
         label: shapeTool === "frame" ? "Frame" : undefined,
       });
-      this.store.commitOps([{ op: "upsert", elements: [el] }], false);
+      this.store.applyLocalOps([{ op: "upsert", elements: [el] }]);
       this.store.setState({ selectedIds: new Set([el.id]) });
       this.drag = {
         kind: "create-shape",
@@ -470,7 +487,7 @@ export class CanvasController {
           id,
           changes: { x: Math.round(init.x + dx), y: Math.round(init.y + dy) },
         }));
-        this.store.commitOps(ops, false);
+        this.store.applyLocalOps(ops);
         return;
       }
 
@@ -482,6 +499,7 @@ export class CanvasController {
         let h = b.height;
         const dx = world[0] - d.startWorld[0];
         const dy = world[1] - d.startWorld[1];
+        d.moved = true;
 
         if (d.handle.includes("e")) w = Math.max(24, b.width + dx);
         if (d.handle.includes("s")) h = Math.max(24, b.height + dy);
@@ -505,16 +523,36 @@ export class CanvasController {
           const fit = fitTextBox(target.text, d.initialFontSize * scale, target.fontFamily);
           const nx = d.handle.includes("w") ? b.x + b.width - fit.width : b.x;
           const ny = d.handle.includes("n") ? b.y + b.height - fit.height : b.y;
-          this.store.commitOps(
-            [{ op: "patch", id: d.id, changes: { x: Math.round(nx), y: Math.round(ny), ...fit } }],
-            false,
-          );
+          this.store.applyLocalOps([
+            { op: "patch", id: d.id, changes: { x: Math.round(nx), y: Math.round(ny), ...fit } },
+          ]);
           return;
         }
-        this.store.commitOps(
-          [{ op: "patch", id: d.id, changes: { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) } }],
-          false,
-        );
+        if (target?.type === "freedraw" && d.initialFreedrawPoints) {
+          const sx = w / Math.max(1, b.width);
+          const sy = h / Math.max(1, b.height);
+          const scaledPoints: Point[] = d.initialFreedrawPoints.map(([px, py]) => [
+            Number((px * sx).toFixed(2)),
+            Number((py * sy).toFixed(2)),
+          ]);
+          this.store.applyLocalOps([
+            {
+              op: "patch",
+              id: d.id,
+              changes: {
+                x: Math.round(x),
+                y: Math.round(y),
+                width: Math.round(w),
+                height: Math.round(h),
+                points: scaledPoints,
+              },
+            },
+          ]);
+          return;
+        }
+        this.store.applyLocalOps([
+          { op: "patch", id: d.id, changes: { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) } },
+        ]);
         return;
       }
 
@@ -524,47 +562,42 @@ export class CanvasController {
         if (!arrow || arrow.type !== "arrow") return;
         const snap = this.findSnapShapeAt(world[0], world[1], arrow.id);
         this.snapTargetId = snap?.id ?? null;
+        d.moved = true;
 
         if (d.end === "start") {
           const endWorld: Point = [
             arrow.x + arrow.points[arrow.points.length - 1]![0],
             arrow.y + arrow.points[arrow.points.length - 1]![1],
           ];
-          this.store.commitOps(
-            [
-              {
-                op: "patch",
-                id: arrow.id,
-                changes: {
-                  x: world[0],
-                  y: world[1],
-                  points: [
-                    [0, 0],
-                    [endWorld[0] - world[0], endWorld[1] - world[1]],
-                  ],
-                  startId: snap?.id,
-                },
+          this.store.applyLocalOps([
+            {
+              op: "patch",
+              id: arrow.id,
+              changes: {
+                x: world[0],
+                y: world[1],
+                points: [
+                  [0, 0],
+                  [endWorld[0] - world[0], endWorld[1] - world[1]],
+                ],
+                startId: snap?.id,
               },
-            ],
-            false,
-          );
+            },
+          ]);
         } else {
-          this.store.commitOps(
-            [
-              {
-                op: "patch",
-                id: arrow.id,
-                changes: {
-                  points: [
-                    [0, 0],
-                    [world[0] - arrow.x, world[1] - arrow.y],
-                  ],
-                  endId: snap?.id,
-                },
+          this.store.applyLocalOps([
+            {
+              op: "patch",
+              id: arrow.id,
+              changes: {
+                points: [
+                  [0, 0],
+                  [world[0] - arrow.x, world[1] - arrow.y],
+                ],
+                endId: snap?.id,
               },
-            ],
-            false,
-          );
+            },
+          ]);
         }
         return;
       }
@@ -574,43 +607,37 @@ export class CanvasController {
         const y = Math.min(d.startWorld[1], world[1]);
         const width = Math.max(4, Math.abs(world[0] - d.startWorld[0]));
         const height = Math.max(4, Math.abs(world[1] - d.startWorld[1]));
-        this.store.commitOps(
-          [
-            {
-              op: "patch",
-              id: d.id,
-              changes: {
-                x: Math.round(x),
-                y: Math.round(y),
-                width: Math.round(width),
-                height: Math.round(height),
-              },
+        this.store.applyLocalOps([
+          {
+            op: "patch",
+            id: d.id,
+            changes: {
+              x: Math.round(x),
+              y: Math.round(y),
+              width: Math.round(width),
+              height: Math.round(height),
             },
-          ],
-          false,
-        );
+          },
+        ]);
         return;
       }
 
       if (d.kind === "create-arrow") {
         const snap = this.findSnapShapeAt(world[0], world[1], d.id);
         this.snapTargetId = snap?.id ?? null;
-        this.store.commitOps(
-          [
-            {
-              op: "patch",
-              id: d.id,
-              changes: {
-                points: [
-                  [0, 0],
-                  [world[0] - d.startWorld[0], world[1] - d.startWorld[1]],
-                ],
-                endId: snap?.id,
-              },
+        this.store.applyLocalOps([
+          {
+            op: "patch",
+            id: d.id,
+            changes: {
+              points: [
+                [0, 0],
+                [world[0] - d.startWorld[0], world[1] - d.startWorld[1]],
+              ],
+              endId: snap?.id,
             },
-          ],
-          false,
-        );
+          },
+        ]);
         return;
       }
 
@@ -620,10 +647,9 @@ export class CanvasController {
         const prev = d.points[d.points.length - 1]!;
         if (Math.hypot(rx - prev[0], ry - prev[1]) < 2.5) return;
         d.points.push([rx, ry]);
-        this.store.commitOps(
-          [{ op: "patch", id: d.id, changes: { points: [...d.points] } }],
-          false,
-        );
+        this.store.applyLocalOps([
+          { op: "patch", id: d.id, changes: { points: [...d.points] } },
+        ]);
       }
     };
 
@@ -654,7 +680,8 @@ export class CanvasController {
         if (el?.type === "arrow") {
           const end = el.points[el.points.length - 1]!;
           if (Math.hypot(end[0], end[1]) < 8 && !el.endId) {
-            this.store.commitOps([{ op: "delete", ids: [el.id] }], false);
+            this.store.applyLocalOps([{ op: "delete", ids: [el.id] }]);
+            this.store.setState({ selectedIds: new Set() });
           } else {
             this.store.commitOps([{ op: "upsert", elements: [el] }], true, d.beforeElements);
           }
@@ -664,8 +691,36 @@ export class CanvasController {
         const simplified = simplifyPolyline(d.points, 1.5);
         const el = this.store.state.board?.elements.find((x) => x.id === d.id);
         if (el?.type === "freedraw") {
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const [px, py] of simplified) {
+            if (px < minX) minX = px;
+            if (py < minY) minY = py;
+            if (px > maxX) maxX = px;
+            if (py > maxY) maxY = py;
+          }
+          const normalizedPoints: Point[] = simplified.map(([px, py]) => [
+            Number((px - minX).toFixed(2)),
+            Number((py - minY).toFixed(2)),
+          ]);
           this.store.commitOps(
-            [{ op: "upsert", elements: [{ ...el, points: simplified }] }],
+            [
+              {
+                op: "upsert",
+                elements: [
+                  {
+                    ...el,
+                    x: Math.round(d.origin[0] + minX),
+                    y: Math.round(d.origin[1] + minY),
+                    width: Math.max(1, Math.round(maxX - minX)),
+                    height: Math.max(1, Math.round(maxY - minY)),
+                    points: normalizedPoints,
+                  },
+                ],
+              },
+            ],
             true,
             d.beforeElements,
           );
@@ -677,7 +732,7 @@ export class CanvasController {
         if (movedEls.length > 0) {
           this.store.commitOps([{ op: "upsert", elements: movedEls }], true, d.beforeElements);
         }
-      } else if (d.kind === "resize" || d.kind === "arrow-handle") {
+      } else if ((d.kind === "resize" || d.kind === "arrow-handle") && d.moved) {
         const el = this.store.state.board?.elements.find((x) => x.id === d.id);
         if (el) {
           this.store.commitOps([{ op: "upsert", elements: [el] }], true, d.beforeElements);
@@ -868,6 +923,7 @@ export class CanvasController {
     this.canvas.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
     this.canvas.addEventListener("wheel", onWheel, { passive: false });
     this.canvas.addEventListener("dblclick", onDblClick);
     window.addEventListener("keydown", onKeyDown);
@@ -879,6 +935,7 @@ export class CanvasController {
       this.canvas.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
       this.canvas.removeEventListener("wheel", onWheel);
       this.canvas.removeEventListener("dblclick", onDblClick);
       window.removeEventListener("keydown", onKeyDown);
